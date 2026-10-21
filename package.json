@@ -1,0 +1,42 @@
+{
+  "name": "expense-claim",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Expense Claim & Approval with petty cash, Telegram/email alerts, reports. Next.js + PostgreSQL, Capacitor for iOS/Android.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "cap:sync": "cap sync",
+    "cap:android": "cap open android",
+    "cap:ios": "cap open ios"
+  },
+  "engines": { "node": ">=20.9" },
+  "dependencies": {
+    "@capacitor/core": "^7.4.0",
+    "@capacitor/filesystem": "^7.1.0",
+    "@capacitor/share": "^7.0.0",
+    "bcryptjs": "^3.0.3",
+    "exceljs": "^4.4.0",
+    "jszip": "^3.10.1",
+    "next": "^16.3.8",
+    "nodemailer": "^7.0.0",
+    "pg": "^8.23.1",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.4.0",
+    "@capacitor/cli": "^7.4.0",
+    "@capacitor/ios": "^7.4.0",
+    "@types/node": "^22.20.5",
+    "@types/nodemailer": "^6.4.17",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3"
+  },
+  "overrides": { "uuid": "^11.1.1" }
+}

@@ -1,0 +1,129 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { FilePicker, Thumbs, type Pending } from './Attachments';
+import { Icon, useApp } from './ui';
+import { api, today } from '@/lib/client';
+import type { Attachment, Claim } from '@/lib/types';
+
+interface Cat { id: string; name: string }
+interface Approver { id: string; name: string; role: string }
+interface Row { key: string; expenseDate: string; categoryId: string; description: string; amount: string }
+
+const blank = (): Row => ({ key: Math.random().toString(36).slice(2), expenseDate: today(), categoryId: '', description: '', amount: '' });
+
+/** Create or edit a claim. Files picked before the claim exists are uploaded right after it is saved. */
+export function ClaimForm({ claim, onSaved }: { claim?: Claim; onSaved?: () => void }) {
+  const { user, money, toast, settings } = useApp();
+  const router = useRouter();
+  const [title, setTitle] = useState(claim?.title ?? '');
+  const [notes, setNotes] = useState(claim?.notes ?? '');
+  const [approverId, setApproverId] = useState<string>(claim ? claim.approverId ?? '' : user.approverId ?? '');
+  const [rows, setRows] = useState<Row[]>(claim?.items?.length
+    ? claim.items.map((i) => ({ key: i.id!, expenseDate: i.expenseDate, categoryId: i.categoryId ?? '', description: i.description, amount: String(i.amount) }))
+    : [blank()]);
+  const [cats, setCats] = useState<Cat[]>([]);
+  const [approvers, setApprovers] = useState<Approver[]>([]);
+  const [saved, setSaved] = useState<Attachment[]>(claim?.attachments ?? []);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api<{ categories: Cat[] }>('categories').then((r) => setCats(r.categories)).catch(() => {});
+    api<{ approvers: Approver[] }>('users').then((r) => setApprovers(r.approvers.filter((a) => a.id !== user.id))).catch(() => {});
+  }, [user.id]);
+
+  const total = rows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
+  const set = (key: string, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const addFiles = (files: File[]) => setPending((p) => [...p, ...files.map((file) => ({ key: Math.random().toString(36).slice(2), file, url: URL.createObjectURL(file) }))]);
+
+  const save = async (submit: boolean) => {
+    setError('');
+    const items = rows.filter((r) => r.description.trim() || r.amount).map((r) => ({
+      expenseDate: r.expenseDate, categoryId: r.categoryId || null, description: r.description.trim(), amount: Math.round((parseFloat(r.amount) || 0) * 100) / 100,
+    }));
+    if (!title.trim()) return setError('Give the claim a title, e.g. "Yangon client visit".');
+    if (items.some((i) => !i.description)) return setError('Every item needs a description.');
+    if (items.some((i) => !(i.amount > 0))) return setError('Every item needs an amount more than 0.');
+    if (submit && !items.length) return setError('Add at least one expense item.');
+    setBusy(submit ? 'submit' : 'save');
+    try {
+      const body = { title, notes, approverId: approverId || null, items };
+      const id = claim ? claim.id : (await api<{ id: string }>('claims', { body })).id;
+      if (claim) await api(`claims/${id}`, { method: 'PUT', body });
+      if (pending.length) {
+        for (const p of pending) {
+          const fd = new FormData();
+          fd.append('file', p.file);
+          await api(`claims/${id}/attachments`, { form: fd });
+        }
+        setPending([]);
+      }
+      if (submit) await api(`claims/${id}/action`, { body: { action: 'submit' } });
+      toast(submit ? 'Submitted for approval' : 'Saved as draft');
+      if (claim && onSaved) onSaved(); else router.replace(`/claims/${id}`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally { setBusy(''); }
+  };
+
+  const removeSaved = async (a: Attachment) => {
+    if (!confirm(`Remove ${a.filename}?`)) return;
+    try { await api(`attachments/${a.id}`, { method: 'DELETE' }); setSaved((s) => s.filter((x) => x.id !== a.id)); }
+    catch (e) { setError((e as Error).message); }
+  };
+
+  return (
+    <div className="stack has-action-bar">
+      {error && <div className="alert error">{error}</div>}
+      {claim?.status === 'rejected' && claim.decisionNote && <div className="alert warn"><b>Rejected:</b> {claim.decisionNote}. Fix the claim and submit it again.</div>}
+      <div className="card card-pad form-grid">
+        <label className="field full">Claim title<input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Mandalay sales trip, October office supplies" maxLength={200} /></label>
+        <label className="field">Approver
+          <select className="input" value={approverId} onChange={(e) => setApproverId(e.target.value)}>
+            <option value="">Finance / admin team</option>
+            {approvers.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+        <label className="field">Notes (optional)<input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Purpose, project, client…" maxLength={2000} /></label>
+      </div>
+
+      <div className="card">
+        <div className="card-head"><h2>Expense items</h2><div className="num" style={{ fontWeight: 700 }}>{money(total)}</div></div>
+        <div className="card-pad stack-sm">
+          <div className="item-row item-head tiny muted" style={{ fontWeight: 650, textTransform: 'uppercase', letterSpacing: '.04em' }}>
+            <span>Date</span><span>Category</span><span>Description</span><span>Amount ({settings.currency})</span><span />
+          </div>
+          {rows.map((r) => (
+            <div key={r.key} className="item-row">
+              <input className="input" type="date" value={r.expenseDate} onChange={(e) => set(r.key, { expenseDate: e.target.value })} aria-label="Date" max={today()} />
+              <select className="input" value={r.categoryId} onChange={(e) => set(r.key, { categoryId: e.target.value })} aria-label="Category">
+                <option value="">Category…</option>
+                {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <input className="input desc" value={r.description} onChange={(e) => set(r.key, { description: e.target.value })} placeholder="What was it for?" aria-label="Description" maxLength={500} />
+              <input className="input num right" inputMode="decimal" value={r.amount} onChange={(e) => set(r.key, { amount: e.target.value.replace(/[^\d.]/g, '') })} placeholder="0" aria-label="Amount" />
+              <button type="button" className="btn ghost icon danger rm" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [blank()]))} aria-label="Remove item"><Icon name="trash" /></button>
+            </div>
+          ))}
+          <div><button type="button" className="btn sm" onClick={() => setRows((rs) => [...rs, { ...blank(), expenseDate: rs[rs.length - 1]?.expenseDate || today(), categoryId: rs[rs.length - 1]?.categoryId || '' }])}><Icon name="plus" /> Add item</button></div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-head"><h2>Receipts & photos</h2><span className="tiny muted">{saved.length + pending.length} file(s)</span></div>
+        <div className="card-pad stack">
+          <Thumbs saved={saved} pending={pending} onRemove={removeSaved} onRemovePending={(p) => setPending((x) => x.filter((y) => y.key !== p.key))} />
+          <FilePicker onFiles={addFiles} />
+        </div>
+      </div>
+
+      <div className="action-bar sticky" style={{ justifyContent: 'flex-end' }}>
+        {claim && onSaved && <button className="btn" onClick={onSaved} disabled={!!busy}>Cancel</button>}
+        <button className="btn" onClick={() => save(false)} disabled={!!busy}>{busy === 'save' ? 'Saving…' : 'Save draft'}</button>
+        <button className="btn primary" onClick={() => save(true)} disabled={!!busy}><Icon name="send" />{busy === 'submit' ? 'Submitting…' : 'Submit for approval'}</button>
+      </div>
+    </div>
+  );
+}

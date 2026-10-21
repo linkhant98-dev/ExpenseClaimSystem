@@ -1,0 +1,121 @@
+'use client';
+import Link from 'next/link';
+import { useState } from 'react';
+import { Empty, Icon, Kpi, Loading, MonthBars, StatusBadge, useApp, useLoad } from '@/components/ui';
+import { api, fmtDate, fmtShort, MONTHS } from '@/lib/client';
+import type { Claim, Fund } from '@/lib/types';
+
+interface Dash {
+  year: number; scope: 'company' | 'mine'; yearTotal: number; yearPending: number;
+  byMonth: { month: number; spent: number; pending: number }[];
+  byCategory: { name: string; total: number; budget: number | null }[];
+  years: { year: number; total: number; claims: number }[];
+  status: Record<string, { count: number; total: number }>;
+  toApprove: { count: number; total: number }; funds: Fund[]; recent: Claim[];
+}
+
+export default function Dashboard() {
+  const { user, money } = useApp();
+  const [year, setYear] = useState(new Date().getFullYear());
+  const { data, error } = useLoad(() => api<Dash>(`dashboard?year=${year}`), [year]);
+  const mgr = user.role === 'admin' || user.role === 'finance';
+  const thisMonth = new Date().getFullYear() === year ? new Date().getMonth() : undefined;
+  const years = Array.from(new Set([new Date().getFullYear(), ...(data?.years.map((y) => y.year) ?? [])])).sort((a, b) => b - a);
+
+  return (
+    <div className="page stack">
+      <div className="page-head" style={{ marginBottom: 0 }}>
+        <div>
+          <h1>Hello, {user.name.split(' ')[0]}</h1>
+          <div className="muted small">{data?.scope === 'company' ? 'Company-wide spending' : 'Your expense claims'} · {year}</div>
+        </div>
+        <div className="row">
+          <select className="input" style={{ width: 110 }} value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year">
+            {years.map((y) => <option key={y}>{y}</option>)}
+          </select>
+          <Link href="/claims/new" className="btn primary hide-sm"><Icon name="plus" /> New claim</Link>
+        </div>
+      </div>
+      {error && <div className="alert error">{error}</div>}
+      {!data ? <Loading /> : (
+        <>
+          <div className="grid kpis">
+            <Kpi label={`Total spent ${year}`} value={money(data.yearTotal)} sub="Approved and paid" href="/reports" />
+            <Kpi label="Waiting for approval" value={money(data.status.submitted?.total ?? 0)} sub={`${data.status.submitted?.count ?? 0} claim(s)`} href={mgr ? '/claims/all?status=submitted' : '/claims?status=submitted'} />
+            {user.role !== 'employee'
+              ? <Kpi label="For you to approve" value={data.toApprove.count} sub={money(data.toApprove.total)} href="/approvals" />
+              : <Kpi label="Drafts" value={data.status.draft?.count ?? 0} sub="Not submitted yet" href="/claims?status=draft" />}
+            {mgr
+              ? <Kpi label="Approved, to pay" value={money(data.status.approved?.total ?? 0)} sub={`${data.status.approved?.count ?? 0} claim(s)`} href="/claims/all?status=approved" />
+              : <Kpi label="Paid to you" value={money(data.status.paid?.total ?? 0)} sub={`${data.status.paid?.count ?? 0} claim(s), all years`} href="/claims?status=paid" />}
+          </div>
+
+          <div className="grid two">
+            <div className="card card-pad">
+              <div className="row between wrap">
+                <h2>Monthly spending</h2>
+                <div className="legend"><span><i style={{ background: 'var(--chart-1)' }} />Approved</span><span><i style={{ background: 'var(--chart-2)' }} />Pending</span></div>
+              </div>
+              <MonthBars data={data.byMonth.map((m) => ({ a: m.spent, b: m.pending }))} labels={MONTHS} fmt={fmtShort} highlight={thisMonth} />
+            </div>
+            <div className="card card-pad stack-sm">
+              <h2>By category</h2>
+              {data.byCategory.length === 0 ? <div className="muted small">No approved spending in {year} yet.</div> : data.byCategory.slice(0, 7).map((c) => {
+                const pct = c.budget ? (c.total / c.budget) * 100 : (c.total / data.byCategory[0].total) * 100;
+                return (
+                  <div key={c.name}>
+                    <div className="row between small"><span className="ellipsis">{c.name}</span><span className="num" style={{ fontWeight: 600 }}>{money(c.total)}</span></div>
+                    <div className={`meter${c.budget && c.total > c.budget ? ' over' : ''}`}><div style={{ width: `${Math.min(100, pct)}%` }} /></div>
+                    {c.budget ? <div className="tiny muted">{Math.round(pct)}% of {money(c.budget)} budget</div> : null}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid two">
+            <div className="card">
+              <div className="card-head"><h2>Recent claims</h2><Link href={mgr ? '/claims/all' : '/claims'} className="small">See all</Link></div>
+              {data.recent.length === 0 ? <Empty>No claims yet. <Link href="/claims/new">Create your first claim</Link>.</Empty> : data.recent.map((c) => (
+                <Link key={c.id} href={`/claims/${c.id}`} className="list-item">
+                  <div className="grow">
+                    <div className="ellipsis" style={{ fontWeight: 600 }}>{c.title}</div>
+                    <div className="tiny muted ellipsis">{c.claimNo}{mgr ? ` · ${c.userName}` : ''} · {fmtDate(c.submittedAt || c.createdAt)}</div>
+                  </div>
+                  <div className="right"><div className="num" style={{ fontWeight: 650 }}>{money(c.total)}</div><StatusBadge status={c.status} /></div>
+                </Link>
+              ))}
+            </div>
+            <div className="stack">
+              {data.funds.length > 0 && (
+                <div className="card">
+                  <div className="card-head"><h2>Petty cash</h2><Link href="/petty-cash" className="small">Open</Link></div>
+                  {data.funds.map((f) => (
+                    <Link key={f.id} href={`/petty-cash/${f.id}`} className="list-item">
+                      <div className="avatar"><Icon name="wallet" size={18} /></div>
+                      <div className="grow"><div style={{ fontWeight: 600 }}>{f.name}</div><div className="tiny muted">Paid out this month {money(f.paidOutMonth)}</div></div>
+                      <div className="right"><div className="num" style={{ fontWeight: 700, color: f.lowThreshold > 0 && f.balance <= f.lowThreshold ? 'var(--red)' : undefined }}>{money(f.balance)}</div>
+                        {f.lowThreshold > 0 && f.balance <= f.lowThreshold && <span className="badge t-red">Low</span>}</div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+              <div className="card">
+                <div className="card-head"><h2>Total per year</h2></div>
+                {data.years.length === 0 ? <div className="card-pad muted small">Nothing approved yet.</div> : (
+                  <table className="table"><tbody>
+                    {data.years.map((y) => (
+                      <tr key={y.year} className="click" onClick={() => setYear(y.year)}>
+                        <td style={{ fontWeight: 600 }}>{y.year}</td><td className="muted small">{y.claims} claims</td><td className="right num" style={{ fontWeight: 650 }}>{money(y.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody></table>
+                )}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

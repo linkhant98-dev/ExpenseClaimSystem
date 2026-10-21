@@ -1,0 +1,80 @@
+import { z } from 'zod';
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD');
+const id = z.string().uuid();
+
+export const ClaimSchema = z.object({
+  title: z.string().trim().min(1, 'required').max(200),
+  notes: z.string().max(2000).default(''),
+  approverId: id.nullable().default(null),
+  items: z.array(z.object({
+    expenseDate: date,
+    categoryId: id.nullable().default(null),
+    description: z.string().trim().min(1, 'required').max(500),
+    amount: z.number().positive('must be more than 0').max(1e11),
+  })).max(100).default([]),
+});
+
+export const ActionSchema = z.object({
+  action: z.enum(['submit', 'approve', 'reject', 'pay', 'unpay', 'withdraw', 'cancel']),
+  note: z.string().max(1000).default(''),
+  pay: z.object({
+    method: z.enum(['petty_cash', 'bank', 'cash']),
+    fundId: id.nullable().default(null),
+    ref: z.string().max(200).default(''),
+    date,
+  }).optional(),
+});
+
+export const FundSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  custodianId: id.nullable().default(null),
+  floatAmount: z.number().min(0).max(1e11),
+  lowThreshold: z.number().min(0).max(1e11),
+  active: z.boolean().default(true),
+  openingBalance: z.number().min(0).max(1e11).optional(),
+});
+
+export const TxnSchema = z.object({
+  kind: z.enum(['topup', 'adjust']),
+  amount: z.number().refine((n) => n !== 0, 'cannot be 0').refine((n) => Math.abs(n) <= 1e11, 'too large'),
+  date,
+  note: z.string().max(500).default(''),
+});
+
+export const UserSchema = z.object({
+  username: z.string().trim().min(2).max(50).regex(/^[a-zA-Z0-9._-]+$/, 'letters, numbers, . _ - only'),
+  name: z.string().trim().min(1).max(100),
+  email: z.string().trim().max(200).default(''),
+  department: z.string().max(100).default(''),
+  role: z.enum(['admin', 'finance', 'approver', 'employee']),
+  approverId: id.nullable().default(null),
+  telegramChatId: z.string().max(50).default(''),
+  active: z.boolean().default(true),
+  password: z.string().max(200).optional(),
+});
+
+export const ProfileSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  email: z.string().trim().max(200).default(''),
+  telegramChatId: z.string().max(50).default(''),
+  notifyEmail: z.boolean(),
+  notifyTelegram: z.boolean(),
+  approverId: id.nullable().default(null),
+});
+
+export const CategorySchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  yearlyBudget: z.number().min(0).nullable().default(null),
+  active: z.boolean().default(true),
+});
+
+export const SettingsSchema = z.object({
+  companyName: z.string().trim().min(1).max(100),
+  currency: z.string().trim().min(1).max(10),
+  timezone: z.string().trim().min(1).max(60),
+  telegramGroupChatId: z.string().max(50).default(''),
+  financeEmails: z.string().max(500).default(''),
+  highValueThreshold: z.number().min(0).max(1e11),
+  maxAttachmentMb: z.number().min(1).max(4),
+}).partial();

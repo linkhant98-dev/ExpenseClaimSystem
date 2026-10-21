@@ -1,0 +1,344 @@
+/* Expense claims: drafts, submit → approve (one or two levels) / reject → pay (petty cash, bank or cash). */
+import { after } from 'next/server';
+import { one, q, tx, type Db } from './db';
+import { HttpError, isManager } from './http';
+import { appUrl, notify, type Recipient } from './notify';
+import { getSettings, todayIn } from './settings';
+import { fundBalance, lowBalanceAlert } from './petty';
+import type { Claim, ClaimItem, PayMethod, PublicUser } from './types';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Row = Record<string, any>;
+const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
+
+export const CLAIM_SELECT = `
+  SELECT c.*, u.name AS user_name, u.department, a.name AS approver_name, d.name AS decided_by_name, p.name AS paid_by_name,
+         l1.name AS level1_by_name, f.name AS fund_name,
+         (SELECT count(*) FROM claim_items i WHERE i.claim_id = c.id) AS item_count,
+         (SELECT count(*) FROM attachments t WHERE t.claim_id = c.id) AS attachment_count
+    FROM claims c JOIN users u ON u.id = c.user_id
+    LEFT JOIN users a ON a.id = c.approver_id LEFT JOIN users d ON d.id = c.decided_by
+    LEFT JOIN users p ON p.id = c.paid_by LEFT JOIN users l1 ON l1.id = c.level1_by
+    LEFT JOIN petty_funds f ON f.id = c.fund_id`;
+
+export function rowToClaim(r: Row): Claim {
+  return {
+    id: r.id, claimNo: r.claim_no, userId: r.user_id, userName: r.user_name, department: r.department || '', title: r.title, notes: r.notes,
+    status: r.status, approverId: r.approver_id, approverName: r.approver_name || '', total: r.total,
+    submittedAt: iso(r.submitted_at), decidedAt: iso(r.decided_at), decidedByName: r.decided_by_name || '', decisionNote: r.decision_note,
+    paidAt: iso(r.paid_at), paidByName: r.paid_by_name || '', payMethod: r.pay_method, payRef: r.pay_ref, fundId: r.fund_id, fundName: r.fund_name || '',
+    level1ByName: r.level1_by_name || '', level1At: iso(r.level1_at), decidedById: r.decided_by, level1ById: r.level1_by,
+    createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!, itemCount: r.item_count, attachmentCount: r.attachment_count,
+  };
+}
+
+/* ---------- who may do what ---------- */
+export const canView = (u: PublicUser, c: Claim) => isManager(u) || c.userId === u.id || c.approverId === u.id || c.decidedById === u.id || c.level1ById === u.id;
+export const canEdit = (u: PublicUser, c: Claim) => c.userId === u.id && (c.status === 'draft' || c.status === 'rejected');
+export const canApprove = (u: PublicUser, c: Claim) =>
+  c.status === 'submitted' && c.userId !== u.id && (c.approverId === u.id || (c.approverId === null && isManager(u)) || u.role === 'admin');
+export const canPay = (u: PublicUser, c: Claim) => c.status === 'approved' && isManager(u);
+
+export function actionsFor(u: PublicUser, c: Claim) {
+  return {
+    edit: canEdit(u, c),
+    submit: canEdit(u, c),
+    withdraw: c.userId === u.id && c.status === 'submitted' && !c.level1At,
+    cancel: c.userId === u.id && ['draft', 'submitted', 'rejected'].includes(c.status),
+    delete: c.userId === u.id && c.status === 'draft',
+    approve: canApprove(u, c),
+    reject: canApprove(u, c),
+    pay: canPay(u, c),
+    unpay: c.status === 'paid' && isManager(u),
+  };
+}
+
+export async function getClaim(id: string, db?: Db): Promise<Claim> {
+  const r = await one<Row>(`${CLAIM_SELECT} WHERE c.id = $1`, [id], db);
+  if (!r) throw new HttpError(404, 'not_found', 'Claim not found.');
+  return rowToClaim(r);
+}
+
+export async function getClaimFull(id: string, user: PublicUser) {
+  const c = await getClaim(id);
+  if (!canView(user, c)) throw new HttpError(403, 'forbidden', 'You cannot open this claim.');
+  const [items, atts, events] = await Promise.all([
+    q<Row>(`SELECT i.*, cat.name AS category_name FROM claim_items i LEFT JOIN categories cat ON cat.id = i.category_id WHERE i.claim_id = $1 ORDER BY i.sort, i.expense_date`, [id]),
+    q<Row>('SELECT id, filename, mime, size, created_at FROM attachments WHERE claim_id = $1 ORDER BY created_at', [id]),
+    q<Row>('SELECT * FROM claim_events WHERE claim_id = $1 ORDER BY at, id', [id]),
+  ]);
+  c.items = items.map((i) => ({ id: i.id, expenseDate: i.expense_date, categoryId: i.category_id, categoryName: i.category_name || '', description: i.description, amount: i.amount }));
+  c.attachments = atts.map((a) => ({ id: a.id, filename: a.filename, mime: a.mime, size: a.size, createdAt: iso(a.created_at)! }));
+  c.events = events.map((e) => ({ id: e.id, userName: e.user_name, action: e.action, note: e.note, at: iso(e.at)! }));
+  return { claim: c, actions: actionsFor(user, c) };
+}
+
+export interface ListFilter { scope: 'mine' | 'approvals' | 'all'; status?: string; year?: number; month?: number; search?: string; userId?: string; limit?: number }
+export async function listClaims(user: PublicUser, f: ListFilter) {
+  const where: string[] = [], p: unknown[] = [];
+  /** Adds a parameter and returns its placeholder. */
+  const v = (x: unknown) => { p.push(x); return `$${p.length}`; };
+  if (f.scope === 'mine') where.push(`c.user_id = ${v(user.id)}`);
+  else if (f.scope === 'approvals') {
+    const me = v(user.id);
+    const mine = user.role === 'admin' ? 'TRUE' : `c.approver_id = ${me}${isManager(user) ? ' OR c.approver_id IS NULL' : ''}`;
+    where.push(`c.status = 'submitted' AND c.user_id <> ${me} AND (${mine})`);
+  } else if (!isManager(user)) {
+    const me = v(user.id);
+    where.push(`(c.user_id = ${me} OR c.approver_id = ${me} OR c.decided_by = ${me} OR c.level1_by = ${me})`);
+  }
+  if (f.status) where.push(`c.status = ${v(f.status)}`);
+  if (f.userId) where.push(`c.user_id = ${v(f.userId)}`);
+  if (f.year) where.push(`EXTRACT(YEAR FROM COALESCE(c.submitted_at, c.created_at)) = ${v(f.year)}`);
+  if (f.month) where.push(`EXTRACT(MONTH FROM COALESCE(c.submitted_at, c.created_at)) = ${v(f.month)}`);
+  if (f.search) { const s = v(`%${f.search}%`); where.push(`(c.claim_no ILIKE ${s} OR c.title ILIKE ${s} OR u.name ILIKE ${s})`); }
+  const lim = v(Math.min(f.limit || 300, 1000));
+  const rows = await q<Row>(`${CLAIM_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY COALESCE(c.submitted_at, c.created_at) DESC LIMIT ${lim}`, p);
+  return rows.map(rowToClaim);
+}
+
+/* ---------- writing ---------- */
+export interface ClaimIn { title: string; notes: string; approverId: string | null; items: ClaimItem[] }
+
+async function addEvent(db: Db, claimId: string, user: PublicUser | null, action: string, note = '') {
+  await q('INSERT INTO claim_events (claim_id, user_id, user_name, action, note) VALUES ($1,$2,$3,$4,$5)', [claimId, user?.id ?? null, user?.name ?? 'System', action, note], db);
+}
+
+async function writeItems(db: Db, claimId: string, items: ClaimItem[]) {
+  await q('DELETE FROM claim_items WHERE claim_id = $1', [claimId], db);
+  for (const [i, it] of items.entries()) {
+    await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, amount, sort) VALUES ($1,$2,$3,$4,$5,$6)',
+      [claimId, it.expenseDate, it.categoryId || null, it.description.trim(), Math.round(it.amount * 100) / 100, i], db);
+  }
+  await q('UPDATE claims SET total = COALESCE((SELECT sum(amount) FROM claim_items WHERE claim_id = $1), 0), updated_at = now() WHERE id = $1', [claimId], db);
+}
+
+async function checkApprover(db: Db, user: PublicUser, approverId: string | null) {
+  if (!approverId) return;
+  if (approverId === user.id) throw new HttpError(400, 'self_approver', 'You cannot approve your own claim. Pick another approver.');
+  const a = await one<Row>(`SELECT role, active FROM users WHERE id = $1`, [approverId], db);
+  if (!a || !a.active || a.role === 'employee') throw new HttpError(400, 'bad_approver', 'That person cannot approve claims.');
+}
+
+export async function createClaim(user: PublicUser, b: ClaimIn) {
+  return tx(async (db) => {
+    await checkApprover(db, user, b.approverId);
+    const year = new Date().getFullYear();
+    const r = await one<Row>(`INSERT INTO claims (claim_no, user_id, title, notes, approver_id)
+                              VALUES ('EC-' || $1 || '-' || lpad(nextval('claim_seq')::text, 5, '0'), $2, $3, $4, $5) RETURNING id`,
+      [year, user.id, b.title.trim(), b.notes.trim(), b.approverId], db);
+    await writeItems(db, r!.id, b.items);
+    await addEvent(db, r!.id, user, 'Created');
+    return r!.id as string;
+  });
+}
+
+export async function updateClaim(user: PublicUser, id: string, b: ClaimIn) {
+  await tx(async (db) => {
+    const c = await getClaim(id, db);
+    if (!canEdit(user, c)) throw new HttpError(409, 'locked', 'This claim can no longer be changed.');
+    await checkApprover(db, user, b.approverId);
+    await q('UPDATE claims SET title = $2, notes = $3, approver_id = $4, updated_at = now() WHERE id = $1', [id, b.title.trim(), b.notes.trim(), b.approverId], db);
+    await writeItems(db, id, b.items);
+  });
+}
+
+/* People to tell */
+async function recipients(ids: (string | null)[]): Promise<Recipient[]> {
+  const list = ids.filter(Boolean) as string[];
+  if (!list.length) return [];
+  const rows = await q<Row>('SELECT name, email, telegram_chat_id, notify_email, notify_telegram FROM users WHERE id = ANY($1) AND active', [list]);
+  return rows.map((r) => ({ name: r.name, email: r.email, telegramChatId: r.telegram_chat_id, notifyEmail: r.notify_email, notifyTelegram: r.notify_telegram }));
+}
+export async function managerIds(roles = ['admin', 'finance']) {
+  return (await q<Row>('SELECT id FROM users WHERE role = ANY($1) AND active', [roles])).map((r) => r.id as string);
+}
+
+const money = async (n: number) => {
+  const s = await getSettings();
+  return `${s.currency} ${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+};
+const link = (c: Claim) => `${appUrl()}/claims/${c.id}`;
+
+export async function submitClaim(user: PublicUser, id: string) {
+  const c = await tx(async (db) => {
+    const c = await getClaim(id, db);
+    if (!canEdit(user, c)) throw new HttpError(409, 'locked', 'This claim cannot be submitted now.');
+    if (!c.itemCount || c.total <= 0) throw new HttpError(400, 'no_items', 'Add at least one expense item first.');
+    // No approver picked = the admin/finance team approves. After a final-level rejection, it goes back to the first approver.
+    const picked = c.approverId ?? c.level1ById;
+    const approver = picked === user.id ? null : picked;
+    await q(`UPDATE claims SET status = 'submitted', submitted_at = now(), approver_id = $2, decided_at = NULL, decided_by = NULL, decision_note = '',
+               level1_by = NULL, level1_at = NULL, updated_at = now() WHERE id = $1`, [id, approver], db);
+    await addEvent(db, id, user, c.status === 'rejected' ? 'Resubmitted' : 'Submitted');
+    return getClaim(id, db);
+  });
+  after(async () => {
+    const to = c.approverId ? [c.approverId] : await managerIds();
+    await notify(await recipients(to), {
+      title: `Approval needed: ${c.claimNo}`,
+      lines: [['From', c.userName], ['Claim', c.title], ['Amount', await money(c.total)], ['Items', String(c.itemCount)]],
+      link: link(c), linkLabel: 'Review claim',
+    }, { group: true });
+  });
+  return c;
+}
+
+export async function approveClaim(user: PublicUser, id: string, note: string) {
+  const s = await getSettings();
+  const out = await tx(async (db) => {
+    await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
+    const c = await getClaim(id, db);
+    if (!canApprove(user, c)) throw new HttpError(409, 'cannot_approve', 'You cannot approve this claim.');
+    const needsFinal = s.highValueThreshold > 0 && c.total >= s.highValueThreshold && !c.level1At && !isManager(user);
+    if (needsFinal) {
+      await q(`UPDATE claims SET level1_by = $2, level1_at = now(), approver_id = NULL, updated_at = now() WHERE id = $1`, [id, user.id], db);
+      await addEvent(db, id, user, 'Approved (level 1) — sent for final approval', note);
+    } else {
+      await q(`UPDATE claims SET status = 'approved', decided_at = now(), decided_by = $2, decision_note = $3, updated_at = now() WHERE id = $1`, [id, user.id, note], db);
+      await addEvent(db, id, user, 'Approved', note);
+    }
+    return { claim: await getClaim(id, db), needsFinal };
+  });
+  const c = out.claim;
+  after(async () => {
+    const amount = await money(c.total);
+    if (out.needsFinal) {
+      await notify(await recipients(await managerIds()), {
+        title: `Final approval needed: ${c.claimNo}`,
+        lines: [['From', c.userName], ['Claim', c.title], ['Amount', amount], ['Level 1 by', user.name]], link: link(c), linkLabel: 'Review claim',
+      });
+      await notify(await recipients([c.userId]), { title: `${c.claimNo} passed first approval`, lines: [['Claim', c.title], ['Amount', amount], ['By', user.name]], link: link(c) });
+    } else {
+      await notify(await recipients([c.userId]), {
+        title: `Approved: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', amount], ['Approved by', user.name], ...(note ? [['Note', note] as [string, string]] : [])], link: link(c),
+      });
+      await notify(await recipients(await managerIds(['finance'])), {
+        title: `Ready to pay: ${c.claimNo}`, lines: [['To', c.userName], ['Claim', c.title], ['Amount', amount]], link: link(c), linkLabel: 'Pay claim',
+      }, { group: true, finance: true });
+    }
+  });
+  return c;
+}
+
+export async function rejectClaim(user: PublicUser, id: string, note: string) {
+  if (!note.trim()) throw new HttpError(400, 'note_required', 'Please give a reason for rejecting.');
+  const c = await tx(async (db) => {
+    await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
+    const c = await getClaim(id, db);
+    if (!canApprove(user, c)) throw new HttpError(409, 'cannot_approve', 'You cannot reject this claim.');
+    await q(`UPDATE claims SET status = 'rejected', decided_at = now(), decided_by = $2, decision_note = $3, updated_at = now() WHERE id = $1`, [id, user.id, note.trim()], db);
+    await addEvent(db, id, user, 'Rejected', note.trim());
+    return getClaim(id, db);
+  });
+  after(async () => notify(await recipients([c.userId]), {
+    title: `Rejected: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', await money(c.total)], ['By', user.name], ['Reason', note.trim()]], link: link(c), linkLabel: 'Edit and resubmit',
+  }));
+  return c;
+}
+
+export interface PayIn { method: PayMethod; fundId: string | null; ref: string; date: string }
+export async function payClaim(user: PublicUser, id: string, b: PayIn) {
+  const out = await tx(async (db) => {
+    await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
+    const c = await getClaim(id, db);
+    if (!canPay(user, c)) throw new HttpError(409, 'cannot_pay', 'Only approved claims can be paid.');
+    let after: number | null = null;
+    if (b.method === 'petty_cash') {
+      if (!b.fundId) throw new HttpError(400, 'fund_required', 'Choose the petty cash fund.');
+      const f = await one<Row>('SELECT * FROM petty_funds WHERE id = $1 FOR UPDATE', [b.fundId], db);
+      if (!f || !f.active) throw new HttpError(400, 'bad_fund', 'That petty cash fund is not available.');
+      const bal = await fundBalance(b.fundId, db);
+      if (bal < c.total) throw new HttpError(409, 'insufficient', `Not enough petty cash: balance is ${bal.toLocaleString()} but the claim is ${c.total.toLocaleString()}. Top up the fund first.`);
+      await q(`INSERT INTO petty_txns (fund_id, kind, amount, claim_id, txn_date, note, created_by, created_by_name) VALUES ($1,'payout',$2,$3,$4,$5,$6,$7)`,
+        [b.fundId, -c.total, id, b.date, `${c.claimNo} · ${c.userName} · ${c.title}`, user.id, user.name], db);
+      after = bal - c.total;
+    }
+    await q(`UPDATE claims SET status = 'paid', paid_at = $2::date + (now() - date_trunc('day', now())), paid_by = $3, pay_method = $4, pay_ref = $5, fund_id = $6, updated_at = now() WHERE id = $1`,
+      [id, b.date, user.id, b.method, b.ref.trim(), b.method === 'petty_cash' ? b.fundId : null], db);
+    await addEvent(db, id, user, `Paid by ${b.method === 'petty_cash' ? 'petty cash' : b.method}`, b.ref.trim());
+    return { claim: await getClaim(id, db), balanceAfter: after };
+  });
+  const c = out.claim;
+  after(async () => {
+    await notify(await recipients([c.userId]), {
+      title: `Paid: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', await money(c.total)], ['Method', c.payMethod === 'petty_cash' ? `Petty cash (${c.fundName})` : c.payMethod === 'bank' ? 'Bank transfer' : 'Cash'], ...(c.payRef ? [['Reference', c.payRef] as [string, string]] : [])], link: link(c),
+    });
+    if (c.fundId && out.balanceAfter !== null) await lowBalanceAlert(c.fundId, out.balanceAfter);
+  });
+  return c;
+}
+
+/** Undo a payment. A petty cash payout is reversed with a new ledger line, so the ledger keeps its history. */
+export async function unpayClaim(user: PublicUser, id: string, note: string) {
+  return tx(async (db) => {
+    await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
+    const c = await getClaim(id, db);
+    if (c.status !== 'paid' || !isManager(user)) throw new HttpError(409, 'cannot_unpay', 'This payment cannot be undone.');
+    if (c.payMethod === 'petty_cash' && c.fundId) {
+      await q(`INSERT INTO petty_txns (fund_id, kind, amount, claim_id, txn_date, note, created_by, created_by_name) VALUES ($1,'reversal',$2,$3,$4,$5,$6,$7)`,
+        [c.fundId, c.total, id, todayIn((await getSettings(db)).timezone), `Reversed ${c.claimNo}${note ? ' · ' + note : ''}`, user.id, user.name], db);
+    }
+    await q(`UPDATE claims SET status = 'approved', paid_at = NULL, paid_by = NULL, pay_method = NULL, pay_ref = '', fund_id = NULL, updated_at = now() WHERE id = $1`, [id], db);
+    await addEvent(db, id, user, 'Payment undone', note);
+    return getClaim(id, db);
+  });
+}
+
+export async function withdrawClaim(user: PublicUser, id: string) {
+  return tx(async (db) => {
+    const c = await getClaim(id, db);
+    if (!actionsFor(user, c).withdraw) throw new HttpError(409, 'cannot_withdraw', 'This claim cannot be withdrawn now.');
+    await q(`UPDATE claims SET status = 'draft', submitted_at = NULL, updated_at = now() WHERE id = $1`, [id], db);
+    await addEvent(db, id, user, 'Withdrawn to draft');
+    return getClaim(id, db);
+  });
+}
+
+export async function cancelClaim(user: PublicUser, id: string) {
+  return tx(async (db) => {
+    const c = await getClaim(id, db);
+    if (!actionsFor(user, c).cancel) throw new HttpError(409, 'cannot_cancel', 'This claim cannot be cancelled.');
+    await q(`UPDATE claims SET status = 'cancelled', updated_at = now() WHERE id = $1`, [id], db);
+    await addEvent(db, id, user, 'Cancelled');
+    return getClaim(id, db);
+  });
+}
+
+export async function deleteDraft(user: PublicUser, id: string) {
+  const c = await getClaim(id);
+  if (!actionsFor(user, c).delete) throw new HttpError(409, 'cannot_delete', 'Only your own drafts can be deleted.');
+  await q('DELETE FROM claims WHERE id = $1', [id]);
+}
+
+/* ---------- attachments ---------- */
+const ALLOWED = /^(image\/(jpeg|png|webp|gif|heic|heif)|application\/pdf)$/;
+export async function addAttachment(user: PublicUser, claimId: string, file: File) {
+  const s = await getSettings();
+  const c = await getClaim(claimId);
+  const allowed = canEdit(user, c) || (c.userId === user.id && c.status === 'submitted') || isManager(user);
+  if (!allowed) throw new HttpError(403, 'forbidden', 'You cannot add files to this claim.');
+  if (!ALLOWED.test(file.type)) throw new HttpError(400, 'bad_type', 'Only photos (JPG, PNG, WEBP, HEIC) and PDF files can be attached.');
+  if (file.size > s.maxAttachmentMb * 1024 * 1024) throw new HttpError(413, 'too_big', `Files can be up to ${s.maxAttachmentMb} MB.`);
+  const data = Buffer.from(await file.arrayBuffer());
+  const name = (file.name || 'receipt').replace(/[^\w.\- ()]/g, '_').slice(0, 120);
+  const r = await one<Row>('INSERT INTO attachments (claim_id, filename, mime, size, data, uploaded_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, created_at',
+    [claimId, name, file.type, data.length, data, user.id]);
+  return { id: r!.id, filename: name, mime: file.type, size: data.length, createdAt: iso(r!.created_at)! };
+}
+
+export async function getAttachment(user: PublicUser, id: string) {
+  const a = await one<Row>('SELECT * FROM attachments WHERE id = $1', [id]);
+  if (!a) throw new HttpError(404, 'not_found', 'File not found.');
+  const c = await getClaim(a.claim_id);
+  if (!canView(user, c)) throw new HttpError(403, 'forbidden', 'You cannot open this file.');
+  return { filename: a.filename as string, mime: a.mime as string, data: a.data as Buffer, claim: c };
+}
+
+export async function deleteAttachment(user: PublicUser, id: string) {
+  const a = await one<Row>('SELECT claim_id FROM attachments WHERE id = $1', [id]);
+  if (!a) return;
+  const c = await getClaim(a.claim_id);
+  if (!canEdit(user, c) && !(user.role === 'admin')) throw new HttpError(403, 'forbidden', 'Files can only be removed while the claim is a draft.');
+  await q('DELETE FROM attachments WHERE id = $1', [id]);
+}

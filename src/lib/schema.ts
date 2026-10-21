@@ -1,0 +1,145 @@
+/* Database schema. Runs on every cold start, so every statement is idempotent and changes stay additive. */
+export const SCHEMA_SQL = `
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE IF NOT EXISTS settings (
+  id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  data jsonb NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  username text NOT NULL UNIQUE,
+  name text NOT NULL,
+  email text NOT NULL DEFAULT '',
+  department text NOT NULL DEFAULT '',
+  role text NOT NULL DEFAULT 'employee' CHECK (role IN ('admin','finance','approver','employee')),
+  approver_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  telegram_chat_id text NOT NULL DEFAULT '',
+  notify_email boolean NOT NULL DEFAULT true,
+  notify_telegram boolean NOT NULL DEFAULT true,
+  password_hash text NOT NULL,
+  default_pw boolean NOT NULL DEFAULT false,
+  active boolean NOT NULL DEFAULT true,
+  failed_count int NOT NULL DEFAULT 0,
+  locked_until timestamptz,
+  last_login_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id text PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL UNIQUE,
+  yearly_budget numeric(14,2),
+  active boolean NOT NULL DEFAULT true,
+  sort int NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS petty_funds (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL UNIQUE,
+  custodian_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  float_amount numeric(14,2) NOT NULL DEFAULT 0,
+  low_threshold numeric(14,2) NOT NULL DEFAULT 0,
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE SEQUENCE IF NOT EXISTS claim_seq;
+CREATE TABLE IF NOT EXISTS claims (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  claim_no text NOT NULL UNIQUE,
+  user_id uuid NOT NULL REFERENCES users(id),
+  title text NOT NULL,
+  notes text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','submitted','approved','rejected','paid','cancelled')),
+  approver_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  total numeric(14,2) NOT NULL DEFAULT 0,
+  submitted_at timestamptz,
+  decided_at timestamptz,
+  decided_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  decision_note text NOT NULL DEFAULT '',
+  paid_at timestamptz,
+  paid_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  pay_method text CHECK (pay_method IN ('petty_cash','bank','cash')),
+  pay_ref text NOT NULL DEFAULT '',
+  fund_id uuid REFERENCES petty_funds(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS claims_user ON claims(user_id);
+CREATE INDEX IF NOT EXISTS claims_approver ON claims(approver_id, status);
+CREATE INDEX IF NOT EXISTS claims_status ON claims(status);
+
+CREATE TABLE IF NOT EXISTS claim_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  claim_id uuid NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+  expense_date date NOT NULL,
+  category_id uuid REFERENCES categories(id) ON DELETE SET NULL,
+  description text NOT NULL,
+  amount numeric(14,2) NOT NULL CHECK (amount > 0),
+  sort int NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS claim_items_claim ON claim_items(claim_id);
+CREATE INDEX IF NOT EXISTS claim_items_date ON claim_items(expense_date);
+
+CREATE TABLE IF NOT EXISTS attachments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  claim_id uuid NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+  filename text NOT NULL,
+  mime text NOT NULL,
+  size int NOT NULL,
+  data bytea NOT NULL,
+  uploaded_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS attachments_claim ON attachments(claim_id);
+
+CREATE TABLE IF NOT EXISTS claim_events (
+  id bigserial PRIMARY KEY,
+  claim_id uuid NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+  user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  user_name text NOT NULL DEFAULT '',
+  action text NOT NULL,
+  note text NOT NULL DEFAULT '',
+  at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS claim_events_claim ON claim_events(claim_id);
+
+-- Petty cash ledger. amount > 0 = money in (top-up), < 0 = money out (claim payout, spend).
+CREATE TABLE IF NOT EXISTS petty_txns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  fund_id uuid NOT NULL REFERENCES petty_funds(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('topup','payout','adjust','reversal')),
+  amount numeric(14,2) NOT NULL CHECK (amount <> 0),
+  claim_id uuid REFERENCES claims(id) ON DELETE SET NULL,
+  txn_date date NOT NULL DEFAULT current_date,
+  note text NOT NULL DEFAULT '',
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_by_name text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS petty_txns_fund ON petty_txns(fund_id, txn_date);
+
+-- Two-level approval for high-value claims: the first approval is kept here, then admin/finance give the final one.
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS level1_by uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS level1_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS notify_log (
+  id bigserial PRIMARY KEY,
+  channel text NOT NULL,
+  target text NOT NULL,
+  subject text NOT NULL,
+  ok boolean NOT NULL,
+  error text NOT NULL DEFAULT '',
+  at timestamptz NOT NULL DEFAULT now()
+);
+`;

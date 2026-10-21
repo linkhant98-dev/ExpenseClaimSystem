@@ -1,0 +1,34 @@
+import bcrypt from 'bcryptjs';
+import { SCHEMA_SQL } from './schema';
+import { tx } from './db';
+import { defaultSettings } from './settings';
+
+const DEFAULT_CATEGORIES = ['Travel', 'Transport / Taxi', 'Fuel', 'Meals', 'Accommodation', 'Office Supplies', 'Phone & Internet', 'Client Entertainment', 'Repairs & Maintenance', 'Training', 'Others'];
+
+let readyPromise: Promise<void> | null = null;
+
+/** Creates the tables, settings, categories and the first admin on first use. Once per server process. */
+export function ready(): Promise<void> {
+  if (!readyPromise) readyPromise = init().catch((e) => { readyPromise = null; throw e; });
+  return readyPromise;
+}
+
+async function init() {
+  await tx(async (db) => {
+    // One instance at a time (several serverless instances may start together).
+    await db.query('SELECT pg_advisory_xact_lock(825001)');
+    await db.query(SCHEMA_SQL);
+    await db.query('INSERT INTO settings (id, data) VALUES (1, $1) ON CONFLICT (id) DO NOTHING', [JSON.stringify(defaultSettings())]);
+    const { rows: [c] } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM categories');
+    if (c.n === 0) {
+      for (const [i, name] of DEFAULT_CATEGORIES.entries()) await db.query('INSERT INTO categories (name, sort) VALUES ($1, $2)', [name, i]);
+    }
+    const { rows: [u] } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM users');
+    if (u.n === 0) {
+      const username = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
+      const password = process.env.ADMIN_PASSWORD || 'admin';
+      await db.query(`INSERT INTO users (username, name, role, password_hash, default_pw) VALUES ($1, 'Administrator', 'admin', $2, $3)`,
+        [username, await bcrypt.hash(password, 10), password === 'admin']);
+    }
+  });
+}
