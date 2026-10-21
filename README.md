@@ -56,34 +56,21 @@ Region is set to `sin1` (Singapore) in `vercel.json`.
 
 ## Mobile apps (iOS and Android)
 
-The native apps are a Capacitor shell that loads the live Vercel site. Every Vercel deploy updates the apps straight away, with no store release needed for normal changes. Inside the apps, the camera works for receipts, and downloads (Excel and ZIP) open the share sheet so you can save to Files or Drive, or send by email.
+The native apps are a Capacitor shell that loads this live web app, so **every deploy of `main` updates the apps as well**. Their code lives on separate branches:
+
+| Branch | Contains |
+|---|---|
+| `main` | The web app (this branch). Vercel deploys it. |
+| `mobile` | `main` plus the shared Capacitor setup: `capacitor.config.ts`, offline page, icon tools, build scripts, `MOBILE.md` |
+| `mobile-IOS` | `mobile` plus the Xcode project (`ios/`). Open it on a Mac with Xcode. |
+| `mobile-Andriod` | `mobile` plus the Android Studio project (`android/`) |
 
 ```bash
-# 1. Point the apps at your production URL
-export CAP_SERVER_URL=https://your-app.vercel.app
-# (also change appId in capacitor.config.ts, e.g. com.yourcompany.expenses)
-
-# 2. App icons and splash from assets/icon.png (1024×1024)
-npx @capacitor/assets generate --iconBackgroundColor '#4f46e5'
-
-# 3a. Android: needs Android Studio
-npx cap sync android
-npx cap open android        # Build → Generate Signed Bundle → upload the .aab to Google Play
-
-# 3b. iOS: needs a Mac with Xcode and CocoaPods (brew install cocoapods)
-npx cap add ios             # only the first time
-npx cap sync ios
-npx cap open ios            # set your Team, then Product → Archive → upload to App Store Connect
+git checkout mobile-IOS      # or mobile-Andriod
+npm install
 ```
 
-For iOS, add these to `ios/App/App/Info.plist` (the receipt camera and photo picker need them):
-
-```xml
-<key>NSCameraUsageDescription</key><string>Take photos of receipts for your expense claims.</string>
-<key>NSPhotoLibraryUsageDescription</key><string>Attach receipt photos to your expense claims.</string>
-```
-
-The Android project is already in `android/` and has the camera permission.
+Then follow `MOBILE.md` on that branch. To bring web changes into the mobile branches, merge `main` into `mobile`, then merge `mobile` into each platform branch.
 
 The app is also a **PWA**. On a phone, opening the site and choosing *Add to Home Screen* installs it without the app stores.
 
