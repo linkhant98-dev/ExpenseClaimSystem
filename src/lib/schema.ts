@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
   name text NOT NULL,
   email text NOT NULL DEFAULT '',
   department text NOT NULL DEFAULT '',
-  role text NOT NULL DEFAULT 'employee' CHECK (role IN ('admin','finance','approver','employee')),
+  role text NOT NULL DEFAULT 'employee',
   approver_id uuid REFERENCES users(id) ON DELETE SET NULL,
   telegram_chat_id text NOT NULL DEFAULT '',
   notify_email boolean NOT NULL DEFAULT true,
@@ -132,6 +132,17 @@ CREATE INDEX IF NOT EXISTS petty_txns_fund ON petty_txns(fund_id, txn_date);
 -- Two-level approval for high-value claims: the first approval is kept here, then admin/finance give the final one.
 ALTER TABLE claims ADD COLUMN IF NOT EXISTS level1_by uuid REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE claims ADD COLUMN IF NOT EXISTS level1_at timestamptz;
+
+-- Roles are editable sets of permissions (see perms.ts). users.role holds the role key.
+CREATE TABLE IF NOT EXISTS roles (
+  key text PRIMARY KEY,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  permissions text[] NOT NULL DEFAULT '{}',
+  system boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 
 CREATE TABLE IF NOT EXISTS notify_log (
   id bigserial PRIMARY KEY,

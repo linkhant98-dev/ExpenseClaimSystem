@@ -14,8 +14,8 @@ interface Report {
 interface Att { id: string; filename: string; claimNo: string; employee: string }
 
 export default function Reports() {
-  const { user, money, toast } = useApp();
-  const mgr = user.role === 'admin' || user.role === 'finance';
+  const { money, toast, can } = useApp();
+  const mgr = can('report.view_all');
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(0);

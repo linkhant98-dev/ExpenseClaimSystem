@@ -1,7 +1,7 @@
 /* Dashboard numbers, reports and Excel exports. Spending is counted by each item's expense date. */
 import ExcelJS from 'exceljs';
 import { q } from './db';
-import { isManager } from './http';
+import { can } from './http';
 import { getSettings } from './settings';
 import { listClaims } from './claims';
 import { listFunds } from './petty';
@@ -17,7 +17,7 @@ const STATUSES: Record<Basis, string[]> = {
 };
 
 export async function dashboard(user: PublicUser, year: number) {
-  const all = isManager(user);
+  const all = can(user, 'report.view_all');
   const scope = all ? 'TRUE' : 'c.user_id = $2';
   const p = all ? [year] : [year, user.id];
   const [months, cats, years, counts] = await Promise.all([
@@ -40,7 +40,7 @@ export async function dashboard(user: PublicUser, year: number) {
   });
   const status = Object.fromEntries(counts.map((r) => [r.status, { count: r.n, total: r.total }]));
   const [toApprove, recent, funds] = await Promise.all([
-    user.role === 'employee' ? Promise.resolve([]) : listClaims(user, { scope: 'approvals', limit: 100 }),
+    !(can(user, 'claim.approve') || can(user, 'claim.approve_final') || can(user, 'claim.approve_any')) ? Promise.resolve([]) : listClaims(user, { scope: 'approvals', limit: 100 }),
     listClaims(user, { scope: all ? 'all' : 'mine', limit: 8 }),
     listFunds(user, true),
   ]);
@@ -62,7 +62,7 @@ export async function reportRows(user: PublicUser, f: ReportFilter) {
   const v = (x: unknown) => { p.push(x); return `$${p.length}`; };
   const where = [`EXTRACT(YEAR FROM i.expense_date) = ${v(f.year)}`, `c.status = ANY(${v(STATUSES[f.basis])})`];
   if (f.month) where.push(`EXTRACT(MONTH FROM i.expense_date) = ${v(f.month)}`);
-  const uid = isManager(user) ? f.userId : user.id;
+  const uid = can(user, 'report.view_all') ? f.userId : user.id;
   if (uid) where.push(`c.user_id = ${v(uid)}`);
   if (f.categoryId) where.push(`i.category_id = ${v(f.categoryId)}`);
   return q<Row>(`SELECT i.id, i.expense_date, i.description, i.amount, COALESCE(cat.name, 'Uncategorised') AS category, cat.yearly_budget,
@@ -157,7 +157,7 @@ export async function reportXlsx(user: PublicUser, f: ReportFilter) {
   head(emp, 'Totals by employee', [{ header: 'Employee', key: 'e', width: 26 }, { header: 'Items', key: 'n', width: 8 }, { header: 'Total', key: 't', width: 16, money: true }]);
   for (const g of group(rows, (r) => r.employee)) emp.addRow([g.name, g.count, g.total]);
 
-  if (isManager(user)) {
+  if (can(user, 'report.view_all') && (can(user, 'petty.view') || can(user, 'petty.manage'))) {
     const from = f.month ? `${f.year}-${String(f.month).padStart(2, '0')}-01` : `${f.year}-01-01`;
     const to = f.month ? new Date(Date.UTC(f.year, f.month, 0)).toISOString().slice(0, 10) : `${f.year}-12-31`;
     const pt = await q<Row>(`SELECT t.*, pf.name AS fund, c.claim_no FROM petty_txns t JOIN petty_funds pf ON pf.id = t.fund_id LEFT JOIN claims c ON c.id = t.claim_id

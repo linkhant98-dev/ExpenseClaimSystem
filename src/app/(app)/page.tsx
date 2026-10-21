@@ -15,10 +15,11 @@ interface Dash {
 }
 
 export default function Dashboard() {
-  const { user, money } = useApp();
+  const { user, money, can } = useApp();
   const [year, setYear] = useState(new Date().getFullYear());
   const { data, error } = useLoad(() => api<Dash>(`dashboard?year=${year}`), [year]);
-  const mgr = user.role === 'admin' || user.role === 'finance';
+  const mgr = can('report.view_all');
+  const approver = can('claim.approve') || can('claim.approve_final') || can('claim.approve_any');
   const thisMonth = new Date().getFullYear() === year ? new Date().getMonth() : undefined;
   const years = Array.from(new Set([new Date().getFullYear(), ...(data?.years.map((y) => y.year) ?? [])])).sort((a, b) => b - a);
 
@@ -33,7 +34,7 @@ export default function Dashboard() {
           <select className="input" style={{ width: 110 }} value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year">
             {years.map((y) => <option key={y}>{y}</option>)}
           </select>
-          <Link href="/claims/new" className="btn primary hide-sm"><Icon name="plus" /> New claim</Link>
+          {can('claim.create') && <Link href="/claims/new" className="btn primary hide-sm"><Icon name="plus" /> New claim</Link>}
         </div>
       </div>
       {error && <div className="alert error">{error}</div>}
@@ -41,11 +42,11 @@ export default function Dashboard() {
         <>
           <div className="grid kpis">
             <Kpi label={`Total spent ${year}`} value={money(data.yearTotal)} sub="Approved and paid" href="/reports" />
-            <Kpi label="Waiting for approval" value={money(data.status.submitted?.total ?? 0)} sub={`${data.status.submitted?.count ?? 0} claim(s)`} href={mgr ? '/claims/all?status=submitted' : '/claims?status=submitted'} />
-            {user.role !== 'employee'
+            <Kpi label="Waiting for approval" value={money(data.status.submitted?.total ?? 0)} sub={`${data.status.submitted?.count ?? 0} claim(s)`} href={can('claim.view_all') ? '/claims/all?status=submitted' : '/claims?status=submitted'} />
+            {approver
               ? <Kpi label="For you to approve" value={data.toApprove.count} sub={money(data.toApprove.total)} href="/approvals" />
               : <Kpi label="Drafts" value={data.status.draft?.count ?? 0} sub="Not submitted yet" href="/claims?status=draft" />}
-            {mgr
+            {can('claim.pay')
               ? <Kpi label="Approved, to pay" value={money(data.status.approved?.total ?? 0)} sub={`${data.status.approved?.count ?? 0} claim(s)`} href="/claims/all?status=approved" />
               : <Kpi label="Paid to you" value={money(data.status.paid?.total ?? 0)} sub={`${data.status.paid?.count ?? 0} claim(s), all years`} href="/claims?status=paid" />}
           </div>
@@ -75,7 +76,7 @@ export default function Dashboard() {
 
           <div className="grid two">
             <div className="card">
-              <div className="card-head"><h2>Recent claims</h2><Link href={mgr ? '/claims/all' : '/claims'} className="small">See all</Link></div>
+              <div className="card-head"><h2>Recent claims</h2><Link href={can('claim.view_all') ? '/claims/all' : '/claims'} className="small">See all</Link></div>
               {data.recent.length === 0 ? <Empty>No claims yet. <Link href="/claims/new">Create your first claim</Link>.</Empty> : data.recent.map((c) => (
                 <Link key={c.id} href={`/claims/${c.id}`} className="list-item">
                   <div className="grow">

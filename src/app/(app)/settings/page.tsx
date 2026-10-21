@@ -1,20 +1,31 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Icon, Loading, Modal, initials, useApp, useLoad } from '@/components/ui';
-import { api, fmtDateTime, ROLE_LABEL } from '@/lib/client';
+import { api, fmtDateTime } from '@/lib/client';
 import type { PublicUser, Role, Settings } from '@/lib/types';
+import type { Perm, RoleDef } from '@/lib/perms';
+
+type PermInfo = { key: Perm; group: string; label: string; hint?: string };
+const loadRoles = () => api<{ roles: RoleDef[]; permissions: PermInfo[] }>('roles');
 
 export default function SettingsPage() {
-  const { user } = useApp();
-  const admin = user.role === 'admin';
-  const tabs = [...(admin ? [['general', 'General & alerts']] : []), ['users', 'People'], ['categories', 'Categories'], ...(admin ? [['log', 'Alert log']] : [])];
-  const [tab, setTab] = useState(tabs[0][0]);
+  const { can } = useApp();
+  const tabs = [
+    ...(can('settings.manage') ? [['general', 'General & alerts']] : []),
+    ...(can('user.manage') ? [['users', 'People']] : []),
+    ...(can('role.manage') ? [['roles', 'Roles & permissions']] : []),
+    ...(can('category.manage') ? [['categories', 'Categories']] : []),
+    ...(can('settings.manage') ? [['log', 'Alert log']] : []),
+  ];
+  const [tab, setTab] = useState(tabs[0]?.[0] ?? '');
   return (
     <div className="page stack">
-      <div className="page-head" style={{ marginBottom: 0 }}><div><h1>Settings</h1><div className="muted small">Company, people, approvers and alerts</div></div></div>
+      <div className="page-head" style={{ marginBottom: 0 }}><div><h1>Settings</h1><div className="muted small">Company, people, roles and alerts</div></div></div>
+      {tabs.length === 0 && <div className="alert warn">Your role has no settings permissions.</div>}
       <div className="seg">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'general' && <General />}
-      {tab === 'users' && <Users admin={admin} />}
+      {tab === 'users' && <Users />}
+      {tab === 'roles' && <Roles />}
       {tab === 'categories' && <Categories />}
       {tab === 'log' && <Log />}
     </div>
@@ -94,22 +105,23 @@ function General() {
   );
 }
 
-function Users({ admin }: { admin: boolean }) {
+function Users() {
   const { data, reload } = useLoad(() => api<{ users: PublicUser[] }>('users'), []);
+  const { data: rd } = useLoad(loadRoles, []);
   const [edit, setEdit] = useState<PublicUser | 'new' | null>(null);
   if (!data) return <Loading />;
   return (
     <div className="card">
-      <div className="card-head"><h2>People</h2>{admin && <button className="btn primary sm" onClick={() => setEdit('new')}><Icon name="plus" /> Add person</button>}</div>
+      <div className="card-head"><h2>People</h2><button className="btn primary sm" onClick={() => setEdit('new')}><Icon name="plus" /> Add person</button></div>
       <div className="table-wrap">
         <table className="table">
           <thead><tr><th>Name</th><th className="hide-sm">Role</th><th className="hide-sm">Approver</th><th className="hide-sm">Alerts</th><th /></tr></thead>
           <tbody>
             {data.users.map((u) => (
-              <tr key={u.id} style={{ opacity: u.active ? 1 : .5 }} className={admin ? 'click' : ''} onClick={() => admin && setEdit(u)}>
-                <td><div className="row"><div className="avatar">{initials(u.name)}</div><div><div style={{ fontWeight: 600 }}>{u.name}</div><div className="tiny muted">@{u.username}{u.department ? ` · ${u.department}` : ''}<span className="show-sm"> · {ROLE_LABEL[u.role]}</span></div></div></div></td>
-                <td className="hide-sm"><span className="badge t-blue">{ROLE_LABEL[u.role]}</span></td>
-                <td className="hide-sm small">{u.approverName || <span className="muted">Finance/admin</span>}</td>
+              <tr key={u.id} style={{ opacity: u.active ? 1 : .5 }} className="click" onClick={() => setEdit(u)}>
+                <td><div className="row"><div className="avatar">{initials(u.name)}</div><div><div style={{ fontWeight: 600 }}>{u.name}</div><div className="tiny muted">@{u.username}{u.department ? ` · ${u.department}` : ''}<span className="show-sm"> · {u.roleName}</span></div></div></div></td>
+                <td className="hide-sm"><span className="badge t-blue">{u.roleName}</span></td>
+                <td className="hide-sm small">{u.approverName || <span className="muted">Approval team</span>}</td>
                 <td className="hide-sm small">{[u.email && 'Email', u.telegramChatId && 'Telegram'].filter(Boolean).join(' · ') || <span className="muted">—</span>}</td>
                 <td className="right">{!u.active && <span className="badge t-gray">Inactive</span>}</td>
               </tr>
@@ -117,12 +129,12 @@ function Users({ admin }: { admin: boolean }) {
           </tbody>
         </table>
       </div>
-      {edit && <UserDialog user={edit === 'new' ? null : edit} all={data.users} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
+      {edit && <UserDialog user={edit === 'new' ? null : edit} all={data.users} roles={rd?.roles ?? []} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
     </div>
   );
 }
 
-function UserDialog({ user, all, onClose, onSaved }: { user: PublicUser | null; all: PublicUser[]; onClose: () => void; onSaved: () => void }) {
+function UserDialog({ user, all, roles, onClose, onSaved }: { user: PublicUser | null; all: PublicUser[]; roles: RoleDef[]; onClose: () => void; onSaved: () => void }) {
   const { toast } = useApp();
   const [f, setF] = useState({
     username: user?.username ?? '', name: user?.name ?? '', email: user?.email ?? '', department: user?.department ?? '',
@@ -130,7 +142,8 @@ function UserDialog({ user, all, onClose, onSaved }: { user: PublicUser | null; 
   });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const approvers = all.filter((u) => u.active && u.role !== 'employee' && u.id !== user?.id);
+  const approvers = all.filter((u) => u.active && u.permissions.includes('claim.approve') && u.id !== user?.id);
+  const picked = roles.find((r) => r.key === f.role);
   const save = async () => {
     setBusy(true); setErr('');
     try {
@@ -150,13 +163,14 @@ function UserDialog({ user, all, onClose, onSaved }: { user: PublicUser | null; 
           <label className="field">Department<input className="input" value={f.department} onChange={(e) => set({ department: e.target.value })} /></label>
           <label className="field">Role
             <select className="input" value={f.role} onChange={(e) => set({ role: e.target.value as Role })}>
-              <option value="employee">Employee — submits claims</option><option value="approver">Approver — also approves their team</option>
-              <option value="finance">Finance — approves, pays, petty cash, reports</option><option value="admin">Admin — everything + settings</option>
+              {roles.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+              {!roles.some((r) => r.key === f.role) && <option value={f.role}>{f.role}</option>}
             </select>
+            {picked && <span className="tiny muted" style={{ fontWeight: 400 }}>{picked.description || `${picked.permissions.length} permission(s)`}</span>}
           </label>
           <label className="field">Default approver
             <select className="input" value={f.approverId} onChange={(e) => set({ approverId: e.target.value })}>
-              <option value="">Finance / admin team</option>{approvers.map((a) => <option key={a.id} value={a.id}>{a.name} ({ROLE_LABEL[a.role]})</option>)}
+              <option value="">Finance / admin team</option>{approvers.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.roleName})</option>)}
             </select>
           </label>
           <label className="field">Telegram chat ID<input className="input" value={f.telegramChatId} onChange={(e) => set({ telegramChatId: e.target.value })} placeholder="They can connect it from their profile" /></label>
@@ -164,6 +178,113 @@ function UserDialog({ user, all, onClose, onSaved }: { user: PublicUser | null; 
         </div>
         {user && <label className="check"><input type="checkbox" checked={f.active} onChange={(e) => set({ active: e.target.checked })} /> Active (can sign in)</label>}
         {user?.lastLoginAt && <div className="tiny muted">Last sign-in {fmtDateTime(user.lastLoginAt)}</div>}
+      </div>
+    </Modal>
+  );
+}
+
+function Roles() {
+  const { toast } = useApp();
+  const { data, setData } = useLoad(loadRoles, []);
+  const [edit, setEdit] = useState<RoleDef | 'new' | null>(null);
+  if (!data) return <Loading />;
+  const perms = data.permissions;
+  return (
+    <div className="stack">
+      <div className="card">
+        <div className="card-head"><h2>Roles</h2><button className="btn primary sm" onClick={() => setEdit('new')}><Icon name="plus" /> New role</button></div>
+        {data.roles.map((r) => (
+          <div key={r.key} className="list-item click" style={{ cursor: 'pointer' }} onClick={() => setEdit(r)}>
+            <div className="avatar"><Icon name="user" size={18} /></div>
+            <div className="grow">
+              <div className="row" style={{ gap: 8 }}><b>{r.name}</b>{r.system && <span className="badge t-gray">Built-in</span>}</div>
+              <div className="tiny muted">{r.description || '—'}</div>
+              <div className="row wrap" style={{ gap: 4, marginTop: 6 }}>
+                {r.key === 'admin' ? <span className="badge t-green">All permissions</span>
+                  : r.permissions.length === 0 ? <span className="tiny muted">No permissions</span>
+                  : r.permissions.map((p) => <span key={p} className="badge t-blue" style={{ fontWeight: 550 }}>{perms.find((x) => x.key === p)?.label ?? p}</span>)}
+              </div>
+            </div>
+            <div className="right small muted" style={{ whiteSpace: 'nowrap' }}>{r.users} {r.users === 1 ? 'person' : 'people'}</div>
+          </div>
+        ))}
+      </div>
+      <PermissionMatrix roles={data.roles} perms={perms} />
+      {edit && <RoleDialog role={edit === 'new' ? null : edit} perms={perms} onClose={() => setEdit(null)}
+        onSaved={(roles, msg) => { setData({ ...data, roles }); setEdit(null); toast(msg); }} />}
+    </div>
+  );
+}
+
+/** Who can do what, at a glance. */
+function PermissionMatrix({ roles, perms }: { roles: RoleDef[]; perms: PermInfo[] }) {
+  return (
+    <div className="card">
+      <div className="card-head"><h2>Permission overview</h2></div>
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>Permission</th>{roles.map((r) => <th key={r.key} style={{ textAlign: 'center' }}>{r.name}</th>)}</tr></thead>
+          <tbody>
+            {perms.map((p, i) => (
+              <tr key={p.key}>
+                <td className="small">{(i === 0 || perms[i - 1].group !== p.group) && <div className="tiny muted" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em' }}>{p.group}</div>}{p.label}</td>
+                {roles.map((r) => <td key={r.key} style={{ textAlign: 'center', color: r.permissions.includes(p.key) ? 'var(--green)' : 'var(--faint)' }}>{r.permissions.includes(p.key) ? <Icon name="check" size={18} /> : '—'}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function RoleDialog({ role, perms, onClose, onSaved }: { role: RoleDef | null; perms: PermInfo[]; onClose: () => void; onSaved: (roles: RoleDef[], msg: string) => void }) {
+  const [name, setName] = useState(role?.name ?? '');
+  const [description, setDescription] = useState(role?.description ?? '');
+  const [sel, setSel] = useState<Set<string>>(new Set(role?.permissions ?? ['claim.create']));
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const locked = role?.key === 'admin';
+  const groups = [...new Set(perms.map((p) => p.group))];
+  const toggle = (k: string) => { const n = new Set(sel); if (n.has(k)) n.delete(k); else n.add(k); setSel(n); };
+  const save = async () => {
+    setBusy(true); setErr('');
+    try {
+      const body = { name, description, permissions: [...sel] };
+      const r = await api<{ roles: RoleDef[] }>(role ? `roles/${role.key}` : 'roles', { method: role ? 'PUT' : 'POST', body });
+      onSaved(r.roles, role ? 'Role saved' : `Role "${name}" created`);
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  const remove = async () => {
+    if (!role || !confirm(`Delete the role "${role.name}"?`)) return;
+    setBusy(true); setErr('');
+    try { const r = await api<{ roles: RoleDef[] }>(`roles/${role.key}`, { method: 'DELETE' }); onSaved(r.roles, 'Role deleted'); }
+    catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  return (
+    <Modal title={role ? `Edit role: ${role.name}` : 'New role'} onClose={onClose} wide footer={<>
+      {role && !role.system && <button className="btn danger" onClick={remove} disabled={busy} style={{ marginRight: 'auto' }}><Icon name="trash" /> Delete</button>}
+      <button className="btn" onClick={onClose}>Close</button>
+      <button className="btn primary" onClick={save} disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</button>
+    </>}>
+      <div className="stack">
+        {err && <div className="alert error">{err}</div>}
+        <div className="form-grid">
+          <label className="field">Role name<input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Department Head, Cashier" autoFocus /></label>
+          <label className="field">Description<input className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this role is for" /></label>
+        </div>
+        {locked && <div className="alert info">Admin always has every permission, so nobody can be locked out.</div>}
+        {groups.map((g) => (
+          <div key={g} className="stack-sm">
+            <div className="tiny muted" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em' }}>{g}</div>
+            {perms.filter((p) => p.group === g).map((p) => (
+              <label key={p.key} className="check" style={{ alignItems: 'flex-start' }}>
+                <input type="checkbox" checked={locked || sel.has(p.key)} disabled={locked} onChange={() => toggle(p.key)} style={{ marginTop: 2 }} />
+                <span>{p.label}{p.hint && <span className="tiny muted" style={{ display: 'block' }}>{p.hint}</span>}</span>
+              </label>
+            ))}
+          </div>
+        ))}
       </div>
     </Modal>
   );

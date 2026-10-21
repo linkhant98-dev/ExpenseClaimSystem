@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Icon, initials, useApp } from '@/components/ui';
-import { api, ROLE_LABEL } from '@/lib/client';
+import { api } from '@/lib/client';
 import type { PublicUser } from '@/lib/types';
 
 export default function Profile() {
@@ -50,7 +50,7 @@ export default function Profile() {
     <div className="page stack" style={{ maxWidth: 760 }}>
       <div className="row">
         <div className="avatar" style={{ width: 54, height: 54, fontSize: 19 }}>{initials(user.name)}</div>
-        <div className="grow"><h1>{user.name}</h1><div className="muted small">@{user.username} · {ROLE_LABEL[user.role]}{user.department ? ` · ${user.department}` : ''}</div></div>
+        <div className="grow"><h1>{user.name}</h1><div className="muted small">@{user.username} · {user.roleName}{user.department ? ` · ${user.department}` : ''}</div></div>
         <button className="btn" onClick={logout}><Icon name="logout" /> Sign out</button>
       </div>
       {err && <div className="alert error">{err}</div>}

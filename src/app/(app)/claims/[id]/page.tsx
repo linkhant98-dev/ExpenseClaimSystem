@@ -13,7 +13,7 @@ type Actions = Record<'edit' | 'submit' | 'withdraw' | 'cancel' | 'delete' | 'ap
 export default function ClaimPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { money, toast, user } = useApp();
+  const { money, toast, user, can } = useApp();
   const { data, error, setData, reload } = useLoad(() => api<{ claim: Claim; actions: Actions }>(`claims/${id}`), [id]);
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState<'' | 'approve' | 'reject' | 'pay' | 'unpay'>('');
@@ -50,7 +50,7 @@ export default function ClaimPage() {
     if (!confirm('Delete this draft? This cannot be undone.')) return;
     try { await api(`claims/${id}`, { method: 'DELETE' }); toast('Draft deleted'); router.replace('/claims'); } catch (e) { setErr((e as Error).message); }
   };
-  const canUpload = a.edit || (c.userId === user.id && c.status === 'submitted') || user.role === 'admin' || user.role === 'finance';
+  const canUpload = a.edit || (c.userId === user.id && c.status === 'submitted') || can('claim.pay') || can('claim.approve_any');
   const anyAction = Object.values(a).some(Boolean);
 
   return (

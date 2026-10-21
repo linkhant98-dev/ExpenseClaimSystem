@@ -1,7 +1,7 @@
 /* Petty cash funds and their ledger. Claims paid by petty cash write a payout line here (see claims.payClaim). */
 import { after } from 'next/server';
 import { one, q, tx, type Db } from './db';
-import { HttpError, isManager } from './http';
+import { HttpError, can } from './http';
 import { appUrl, notify } from './notify';
 import { getSettings, todayIn } from './settings';
 import type { Fund, PettyTxn, PublicUser } from './types';
@@ -14,7 +14,10 @@ export async function fundBalance(fundId: string, db?: Db) {
   return r?.b ?? 0;
 }
 
-export const canUseFund = (u: PublicUser, f: { custodianId: string | null }) => isManager(u) || f.custodianId === u.id;
+/** See a fund's ledger: all-funds viewers, fund managers, or its custodian. */
+export const canSeeFund = (u: PublicUser, f: { custodianId: string | null }) => can(u, 'petty.view') || can(u, 'petty.manage') || f.custodianId === u.id;
+/** Top up / adjust: fund managers or the custodian. */
+export const canUseFund = (u: PublicUser, f: { custodianId: string | null }) => can(u, 'petty.manage') || f.custodianId === u.id;
 
 const FUND_SELECT = `
   SELECT f.*, u.name AS custodian_name,
@@ -31,7 +34,8 @@ const rowToFund = (r: Row): Fund => ({
 export async function listFunds(user: PublicUser, activeOnly = false) {
   const rows = await q<Row>(`${FUND_SELECT} ${activeOnly ? 'WHERE f.active' : ''} ORDER BY f.active DESC, f.name`);
   const funds = rows.map(rowToFund);
-  return isManager(user) ? funds : funds.filter((f) => f.custodianId === user.id);
+  // Paying a claim from petty cash needs the fund list too.
+  return can(user, 'petty.view') || can(user, 'petty.manage') || can(user, 'claim.pay') ? funds : funds.filter((f) => f.custodianId === user.id);
 }
 
 export async function getFund(id: string, db?: Db) {
@@ -99,7 +103,8 @@ export async function lowBalanceAlert(fundId: string, balance: number) {
   const f = await getFund(fundId);
   if (!(f.lowThreshold > 0 && balance <= f.lowThreshold)) return;
   const s = await getSettings();
-  const ids = [f.custodianId, ...(await q<Row>(`SELECT id FROM users WHERE role IN ('admin','finance') AND active`)).map((r) => r.id)].filter(Boolean);
+  const ids = [f.custodianId, ...(await q<Row>(`SELECT u.id FROM users u LEFT JOIN roles r ON r.key = u.role
+                                                 WHERE u.active AND (u.role = 'admin' OR 'petty.manage' = ANY(r.permissions))`)).map((r) => r.id)].filter(Boolean);
   const people = await q<Row>('SELECT name, email, telegram_chat_id, notify_email, notify_telegram FROM users WHERE id = ANY($1)', [ids]);
   const fmt = (n: number) => `${s.currency} ${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
   await notify(people.map((r) => ({ name: r.name, email: r.email, telegramChatId: r.telegram_chat_id, notifyEmail: r.notify_email, notifyTelegram: r.notify_telegram })), {

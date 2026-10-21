@@ -47,7 +47,7 @@ export const UserSchema = z.object({
   name: z.string().trim().min(1).max(100),
   email: z.string().trim().max(200).default(''),
   department: z.string().max(100).default(''),
-  role: z.enum(['admin', 'finance', 'approver', 'employee']),
+  role: z.string().trim().min(1).max(60),
   approverId: id.nullable().default(null),
   telegramChatId: z.string().max(50).default(''),
   active: z.boolean().default(true),

@@ -12,8 +12,8 @@ const KIND: Record<string, [string, string]> = { topup: ['Top-up', 't-green'], p
 export default function FundPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { user, money, toast } = useApp();
-  const mgr = user.role === 'admin' || user.role === 'finance';
+  const { user, money, toast, can } = useApp();
+  const mgr = can('petty.manage');
   const now = new Date();
   const [from, setFrom] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`);
   const [to, setTo] = useState(today());
@@ -33,8 +33,10 @@ export default function FundPage() {
         <div className="row"><button className="btn ghost icon" onClick={() => router.push('/petty-cash')} aria-label="Back"><Icon name="arrowLeft" /></button>
           <div><h1>{f.name}</h1><div className="muted small">Custodian {f.custodianName || '—'}{!f.active ? ' · closed' : ''}</div></div></div>
         <div className="row wrap">
-          <button className="btn primary" onClick={() => setDialog('topup')}><Icon name="plus" /> Top up</button>
-          <button className="btn" onClick={() => setDialog('adjust')}>Adjust</button>
+          {(mgr || f.custodianId === user.id) && <>
+            <button className="btn primary" onClick={() => setDialog('topup')}><Icon name="plus" /> Top up</button>
+            <button className="btn" onClick={() => setDialog('adjust')}>Adjust</button>
+          </>}
           {mgr && <button className="btn" onClick={() => setDialog('edit')}>Edit</button>}
         </div>
       </div>

@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { SCHEMA_SQL } from './schema';
 import { tx } from './db';
 import { defaultSettings } from './settings';
+import { DEFAULT_ROLES } from './perms';
 
 const DEFAULT_CATEGORIES = ['Travel', 'Transport / Taxi', 'Fuel', 'Meals', 'Accommodation', 'Office Supplies', 'Phone & Internet', 'Client Entertainment', 'Repairs & Maintenance', 'Training', 'Others'];
 
@@ -19,6 +20,10 @@ async function init() {
     await db.query('SELECT pg_advisory_xact_lock(825001)');
     await db.query(SCHEMA_SQL);
     await db.query('INSERT INTO settings (id, data) VALUES (1, $1) ON CONFLICT (id) DO NOTHING', [JSON.stringify(defaultSettings())]);
+    for (const r of DEFAULT_ROLES) {
+      await db.query('INSERT INTO roles (key, name, description, permissions, system) VALUES ($1,$2,$3,$4,true) ON CONFLICT (key) DO NOTHING',
+        [r.key, r.name, r.description, r.permissions]);
+    }
     const { rows: [c] } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM categories');
     if (c.n === 0) {
       for (const [i, name] of DEFAULT_CATEGORIES.entries()) await db.query('INSERT INTO categories (name, sort) VALUES ($1, $2)', [name, i]);

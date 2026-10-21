@@ -7,8 +7,8 @@ import { api } from '@/lib/client';
 import type { Fund } from '@/lib/types';
 
 export default function PettyCash() {
-  const { user, money } = useApp();
-  const mgr = user.role === 'admin' || user.role === 'finance';
+  const { money, can } = useApp();
+  const mgr = can('petty.manage');
   const { data, error, reload } = useLoad(() => api<{ funds: Fund[] }>('funds'), []);
   const [creating, setCreating] = useState(false);
   const funds = data?.funds ?? [];

@@ -1,16 +1,16 @@
 'use client';
 import Link from 'next/link';
 import { Icon, useApp } from '@/components/ui';
+import { canApproveAny, canSettings } from '@/components/Shell';
 
 export default function More() {
-  const { user } = useApp();
-  const mgr = user.role === 'admin' || user.role === 'finance';
+  const { user, can } = useApp();
   const items = [
-    ...(mgr ? [{ href: '/claims/all', label: 'All claims', icon: 'file', sub: "Everyone's claims" }] : []),
+    ...(can('claim.view_all') ? [{ href: '/claims/all', label: 'All claims', icon: 'file', sub: "Everyone's claims" }] : []),
     { href: '/petty-cash', label: 'Petty cash', icon: 'wallet', sub: 'Funds, top-ups and ledger' },
     { href: '/reports', label: 'Reports', icon: 'chart', sub: 'Totals per month and year, Excel and receipts' },
-    ...(user.role !== 'employee' ? [{ href: '/approvals', label: 'Approvals', icon: 'inbox', sub: 'Claims waiting for you' }] : []),
-    ...(mgr ? [{ href: '/settings', label: 'Settings', icon: 'gear', sub: 'People, categories, alerts' }] : []),
+    ...(canApproveAny(user) ? [{ href: '/approvals', label: 'Approvals', icon: 'inbox', sub: 'Claims waiting for you' }] : []),
+    ...(canSettings(user) ? [{ href: '/settings', label: 'Settings', icon: 'gear', sub: 'People, roles, categories, alerts' }] : []),
     { href: '/profile', label: 'Profile', icon: 'user', sub: 'Telegram, email, password' },
   ];
   return (

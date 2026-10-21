@@ -1,9 +1,12 @@
-export type Role = 'admin' | 'finance' | 'approver' | 'employee';
+import type { Perm } from './perms';
+
+/** A role key from the roles table (admin, finance, approver, employee, or a custom one). */
+export type Role = string;
 export type ClaimStatus = 'draft' | 'submitted' | 'approved' | 'rejected' | 'paid' | 'cancelled';
 export type PayMethod = 'petty_cash' | 'bank' | 'cash';
 
 export interface PublicUser {
-  id: string; username: string; name: string; email: string; department: string; role: Role;
+  id: string; username: string; name: string; email: string; department: string; role: Role; roleName: string; permissions: Perm[];
   approverId: string | null; approverName: string; telegramChatId: string; notifyEmail: boolean; notifyTelegram: boolean;
   defaultPw: boolean; active: boolean; lastLoginAt: string | null;
 }

@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { STATUS, fmtMoney } from '@/lib/client';
 import type { ClaimStatus, PublicUser, Settings } from '@/lib/types';
+import type { Perm } from '@/lib/perms';
 
 /* ---------- icons (24px stroke) ---------- */
 const P: Record<string, ReactNode> = {
@@ -13,6 +14,8 @@ const P: Record<string, ReactNode> = {
   chart: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>,
   gear: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1A2 2 0 1 1 4.3 17l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1A2 2 0 1 1 7 4.3l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1A2 2 0 1 1 19.7 7l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>,
   user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+  lock: <><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
+  shield: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" /></>,
   plus: <><path d="M12 5v14M5 12h14" /></>,
   menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
   x: <><path d="M18 6 6 18M6 6l12 12" /></>,
@@ -61,7 +64,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
 }
 
 /* ---------- app context: who is signed in, settings, toasts ---------- */
-interface AppCtx { user: PublicUser; settings: Settings; money: (n: number) => string; toast: (msg: string) => void; refreshUser: () => Promise<void>; setUser: (u: PublicUser) => void }
+interface AppCtx { user: PublicUser; settings: Settings; can: (p: Perm) => boolean; money: (n: number) => string; toast: (msg: string) => void; refreshUser: () => Promise<void>; setUser: (u: PublicUser) => void }
 const Ctx = createContext<AppCtx | null>(null);
 export const useApp = () => useContext(Ctx)!;
 
@@ -70,12 +73,13 @@ export function AppProvider({ user: u0, settings, children }: { user: PublicUser
   const [msg, setMsg] = useState('');
   const toast = useCallback((m: string) => { setMsg(m); setTimeout(() => setMsg((x) => (x === m ? '' : x)), 3200); }, []);
   const money = useCallback((n: number) => fmtMoney(n, settings.currency), [settings.currency]);
+  const can = useCallback((p: Perm) => user.permissions.includes(p), [user.permissions]);
   const refreshUser = useCallback(async () => {
     const r = await fetch('/api/auth/me').then((x) => x.json());
     if (r.user) setUser(r.user);
   }, []);
   return (
-    <Ctx.Provider value={{ user, settings, money, toast, refreshUser, setUser }}>
+    <Ctx.Provider value={{ user, settings, can, money, toast, refreshUser, setUser }}>
       {children}
       {msg && <div className="toast" role="status">{msg}</div>}
     </Ctx.Provider>

@@ -1,6 +1,7 @@
 import { one, q, tx } from './db';
 import { HttpError } from './http';
 import { endOtherSessions, hashSecret, checkSecret, toPublicUser, USER_SELECT, type UserRow } from './auth';
+import { roleExists } from './roles';
 import type { PublicUser, Role } from './types';
 
 export async function listUsers() {
@@ -9,8 +10,9 @@ export async function listUsers() {
 
 /** People who can approve claims (for the approver picker). */
 export async function listApprovers() {
-  return (await q<UserRow>(`SELECT id, name, role, department FROM users WHERE active AND role <> 'employee' ORDER BY name`))
-    .map((r) => ({ id: r.id as string, name: r.name as string, role: r.role as Role, department: r.department as string }));
+  return (await q<UserRow>(`SELECT u.id, u.name, u.role, u.department, r.name AS role_name FROM users u LEFT JOIN roles r ON r.key = u.role
+                              WHERE u.active AND (u.role = 'admin' OR 'claim.approve' = ANY(r.permissions)) ORDER BY u.name`))
+    .map((r) => ({ id: r.id as string, name: r.name as string, role: r.role as Role, roleName: (r.role_name || r.role) as string, department: r.department as string }));
 }
 
 export interface UserIn {
@@ -22,6 +24,7 @@ export async function saveUser(b: UserIn, id?: string): Promise<PublicUser> {
   if (id && b.approverId === id) throw new HttpError(400, 'self_approver', 'A person cannot be their own approver.');
   const username = b.username.trim().toLowerCase();
   const vals = [username, b.name.trim(), b.email.trim(), b.department.trim(), b.role, b.approverId || null, b.telegramChatId.trim(), b.active];
+  if (!(await roleExists(b.role))) throw new HttpError(400, 'bad_role', 'That role does not exist.');
   return tx(async (db) => {
     let uid = id;
     if (id) {

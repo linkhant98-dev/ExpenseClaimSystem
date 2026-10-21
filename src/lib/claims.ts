@@ -1,7 +1,7 @@
 /* Expense claims: drafts, submit → approve (one or two levels) / reject → pay (petty cash, bank or cash). */
 import { after } from 'next/server';
 import { one, q, tx, type Db } from './db';
-import { HttpError, isManager } from './http';
+import { HttpError, can, need } from './http';
 import { appUrl, notify, type Recipient } from './notify';
 import { getSettings, todayIn } from './settings';
 import { fundBalance, lowBalanceAlert } from './petty';
@@ -33,11 +33,15 @@ export function rowToClaim(r: Row): Claim {
 }
 
 /* ---------- who may do what ---------- */
-export const canView = (u: PublicUser, c: Claim) => isManager(u) || c.userId === u.id || c.approverId === u.id || c.decidedById === u.id || c.level1ById === u.id;
+export const canView = (u: PublicUser, c: Claim) =>
+  can(u, 'claim.view_all') || can(u, 'claim.approve_any') || c.userId === u.id || c.approverId === u.id || c.decidedById === u.id || c.level1ById === u.id ||
+  (can(u, 'claim.pay') && (c.status === 'approved' || c.status === 'paid')) ||
+  (can(u, 'claim.approve_final') && c.status === 'submitted' && c.approverId === null);
 export const canEdit = (u: PublicUser, c: Claim) => c.userId === u.id && (c.status === 'draft' || c.status === 'rejected');
 export const canApprove = (u: PublicUser, c: Claim) =>
-  c.status === 'submitted' && c.userId !== u.id && (c.approverId === u.id || (c.approverId === null && isManager(u)) || u.role === 'admin');
-export const canPay = (u: PublicUser, c: Claim) => c.status === 'approved' && isManager(u);
+  c.status === 'submitted' && c.userId !== u.id &&
+  (c.approverId === u.id || (c.approverId === null && can(u, 'claim.approve_final')) || can(u, 'claim.approve_any'));
+export const canPay = (u: PublicUser, c: Claim) => c.status === 'approved' && can(u, 'claim.pay');
 
 export function actionsFor(u: PublicUser, c: Claim) {
   return {
@@ -49,7 +53,7 @@ export function actionsFor(u: PublicUser, c: Claim) {
     approve: canApprove(u, c),
     reject: canApprove(u, c),
     pay: canPay(u, c),
-    unpay: c.status === 'paid' && isManager(u),
+    unpay: c.status === 'paid' && can(u, 'claim.pay'),
   };
 }
 
@@ -81,11 +85,13 @@ export async function listClaims(user: PublicUser, f: ListFilter) {
   if (f.scope === 'mine') where.push(`c.user_id = ${v(user.id)}`);
   else if (f.scope === 'approvals') {
     const me = v(user.id);
-    const mine = user.role === 'admin' ? 'TRUE' : `c.approver_id = ${me}${isManager(user) ? ' OR c.approver_id IS NULL' : ''}`;
+    const mine = can(user, 'claim.approve_any') ? 'TRUE' : `c.approver_id = ${me}${can(user, 'claim.approve_final') ? ' OR c.approver_id IS NULL' : ''}`;
     where.push(`c.status = 'submitted' AND c.user_id <> ${me} AND (${mine})`);
-  } else if (!isManager(user)) {
+  } else if (!can(user, 'claim.view_all') && !can(user, 'claim.approve_any')) {
+    // Same rule as canView.
     const me = v(user.id);
-    where.push(`(c.user_id = ${me} OR c.approver_id = ${me} OR c.decided_by = ${me} OR c.level1_by = ${me})`);
+    const extra = [can(user, 'claim.pay') ? `c.status IN ('approved','paid')` : '', can(user, 'claim.approve_final') ? `(c.status = 'submitted' AND c.approver_id IS NULL)` : ''].filter(Boolean);
+    where.push(`(c.user_id = ${me} OR c.approver_id = ${me} OR c.decided_by = ${me} OR c.level1_by = ${me}${extra.map((x) => ' OR ' + x).join('')})`);
   }
   if (f.status) where.push(`c.status = ${v(f.status)}`);
   if (f.userId) where.push(`c.user_id = ${v(f.userId)}`);
@@ -116,11 +122,12 @@ async function writeItems(db: Db, claimId: string, items: ClaimItem[]) {
 async function checkApprover(db: Db, user: PublicUser, approverId: string | null) {
   if (!approverId) return;
   if (approverId === user.id) throw new HttpError(400, 'self_approver', 'You cannot approve your own claim. Pick another approver.');
-  const a = await one<Row>(`SELECT role, active FROM users WHERE id = $1`, [approverId], db);
-  if (!a || !a.active || a.role === 'employee') throw new HttpError(400, 'bad_approver', 'That person cannot approve claims.');
+  const a = await one<Row>(`SELECT u.active, 'claim.approve' = ANY(r.permissions) OR u.role = 'admin' AS can FROM users u LEFT JOIN roles r ON r.key = u.role WHERE u.id = $1`, [approverId], db);
+  if (!a || !a.active || !a.can) throw new HttpError(400, 'bad_approver', 'That person cannot approve claims.');
 }
 
 export async function createClaim(user: PublicUser, b: ClaimIn) {
+  need(user, 'claim.create', 'Your role cannot create claims.');
   return tx(async (db) => {
     await checkApprover(db, user, b.approverId);
     const year = new Date().getFullYear();
@@ -150,8 +157,9 @@ async function recipients(ids: (string | null)[]): Promise<Recipient[]> {
   const rows = await q<Row>('SELECT name, email, telegram_chat_id, notify_email, notify_telegram FROM users WHERE id = ANY($1) AND active', [list]);
   return rows.map((r) => ({ name: r.name, email: r.email, telegramChatId: r.telegram_chat_id, notifyEmail: r.notify_email, notifyTelegram: r.notify_telegram }));
 }
-export async function managerIds(roles = ['admin', 'finance']) {
-  return (await q<Row>('SELECT id FROM users WHERE role = ANY($1) AND active', [roles])).map((r) => r.id as string);
+/** Active people whose role has this permission (admins always do). */
+export async function holders(perm: string) {
+  return (await q<Row>(`SELECT u.id FROM users u LEFT JOIN roles r ON r.key = u.role WHERE u.active AND (u.role = 'admin' OR $1 = ANY(r.permissions))`, [perm])).map((r) => r.id as string);
 }
 
 const money = async (n: number) => {
@@ -174,7 +182,7 @@ export async function submitClaim(user: PublicUser, id: string) {
     return getClaim(id, db);
   });
   after(async () => {
-    const to = c.approverId ? [c.approverId] : await managerIds();
+    const to = c.approverId ? [c.approverId] : await holders('claim.approve_final');
     await notify(await recipients(to), {
       title: `Approval needed: ${c.claimNo}`,
       lines: [['From', c.userName], ['Claim', c.title], ['Amount', await money(c.total)], ['Items', String(c.itemCount)]],
@@ -190,7 +198,7 @@ export async function approveClaim(user: PublicUser, id: string, note: string) {
     await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
     const c = await getClaim(id, db);
     if (!canApprove(user, c)) throw new HttpError(409, 'cannot_approve', 'You cannot approve this claim.');
-    const needsFinal = s.highValueThreshold > 0 && c.total >= s.highValueThreshold && !c.level1At && !isManager(user);
+    const needsFinal = s.highValueThreshold > 0 && c.total >= s.highValueThreshold && !c.level1At && !can(user, 'claim.approve_final');
     if (needsFinal) {
       await q(`UPDATE claims SET level1_by = $2, level1_at = now(), approver_id = NULL, updated_at = now() WHERE id = $1`, [id, user.id], db);
       await addEvent(db, id, user, 'Approved (level 1) — sent for final approval', note);
@@ -204,7 +212,7 @@ export async function approveClaim(user: PublicUser, id: string, note: string) {
   after(async () => {
     const amount = await money(c.total);
     if (out.needsFinal) {
-      await notify(await recipients(await managerIds()), {
+      await notify(await recipients(await holders('claim.approve_final')), {
         title: `Final approval needed: ${c.claimNo}`,
         lines: [['From', c.userName], ['Claim', c.title], ['Amount', amount], ['Level 1 by', user.name]], link: link(c), linkLabel: 'Review claim',
       });
@@ -213,7 +221,7 @@ export async function approveClaim(user: PublicUser, id: string, note: string) {
       await notify(await recipients([c.userId]), {
         title: `Approved: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', amount], ['Approved by', user.name], ...(note ? [['Note', note] as [string, string]] : [])], link: link(c),
       });
-      await notify(await recipients(await managerIds(['finance'])), {
+      await notify(await recipients((await holders('claim.pay')).filter((id) => id !== user.id)), {
         title: `Ready to pay: ${c.claimNo}`, lines: [['To', c.userName], ['Claim', c.title], ['Amount', amount]], link: link(c), linkLabel: 'Pay claim',
       }, { group: true, finance: true });
     }
@@ -274,7 +282,7 @@ export async function unpayClaim(user: PublicUser, id: string, note: string) {
   return tx(async (db) => {
     await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
     const c = await getClaim(id, db);
-    if (c.status !== 'paid' || !isManager(user)) throw new HttpError(409, 'cannot_unpay', 'This payment cannot be undone.');
+    if (c.status !== 'paid' || !can(user, 'claim.pay')) throw new HttpError(409, 'cannot_unpay', 'This payment cannot be undone.');
     if (c.payMethod === 'petty_cash' && c.fundId) {
       await q(`INSERT INTO petty_txns (fund_id, kind, amount, claim_id, txn_date, note, created_by, created_by_name) VALUES ($1,'reversal',$2,$3,$4,$5,$6,$7)`,
         [c.fundId, c.total, id, todayIn((await getSettings(db)).timezone), `Reversed ${c.claimNo}${note ? ' · ' + note : ''}`, user.id, user.name], db);
@@ -316,7 +324,7 @@ const ALLOWED = /^(image\/(jpeg|png|webp|gif|heic|heif)|application\/pdf)$/;
 export async function addAttachment(user: PublicUser, claimId: string, file: File) {
   const s = await getSettings();
   const c = await getClaim(claimId);
-  const allowed = canEdit(user, c) || (c.userId === user.id && c.status === 'submitted') || isManager(user);
+  const allowed = canEdit(user, c) || (c.userId === user.id && c.status === 'submitted') || can(user, 'claim.pay') || can(user, 'claim.approve_any');
   if (!allowed) throw new HttpError(403, 'forbidden', 'You cannot add files to this claim.');
   if (!ALLOWED.test(file.type)) throw new HttpError(400, 'bad_type', 'Only photos (JPG, PNG, WEBP, HEIC) and PDF files can be attached.');
   if (file.size > s.maxAttachmentMb * 1024 * 1024) throw new HttpError(413, 'too_big', `Files can be up to ${s.maxAttachmentMb} MB.`);
@@ -339,6 +347,6 @@ export async function deleteAttachment(user: PublicUser, id: string) {
   const a = await one<Row>('SELECT claim_id FROM attachments WHERE id = $1', [id]);
   if (!a) return;
   const c = await getClaim(a.claim_id);
-  if (!canEdit(user, c) && !(user.role === 'admin')) throw new HttpError(403, 'forbidden', 'Files can only be removed while the claim is a draft.');
+  if (!canEdit(user, c) && !can(user, 'claim.approve_any')) throw new HttpError(403, 'forbidden', 'Files can only be removed while the claim is a draft.');
   await q('DELETE FROM attachments WHERE id = $1', [id]);
 }

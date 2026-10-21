@@ -15,7 +15,8 @@ Expense claims and approvals with petty cash, Telegram and email alerts, a dashb
 | **Alerts** | Telegram and email on submit (to the approver), first approval, approve or reject (to the claimant), ready to pay (to finance), paid, and petty cash low. There is an optional company Telegram group, and finance emails get a copy. Each person turns their own channels on or off. |
 | **Dashboard** | Total for the year, pending claims, claims for you to approve, claims waiting for payment, monthly chart, totals by category against budget, petty cash balances, and **total per year** across all years. |
 | **Reports** | Filter by year, month, status, employee and category. Breakdowns by month, category (with yearly budgets), employee and department. **Excel** export has sheets for Items, Claims, By category, By employee and Petty cash. **Monthly record (.zip)** holds the month's Excel file plus every receipt, in folders by claim. |
-| **Roles** | *Employee* submits claims. *Approver* also approves their team. *Finance* also gives final approval, pays, runs petty cash and sees all reports. *Admin* can do everything, including settings and people. |
+| **Roles & permissions** | Roles are sets of 13 permissions that you can edit under **Settings → Roles & permissions**. There are 4 built-in roles (Admin, Finance, Approver, Employee), and you can create your own, e.g. *Cashier* = pay claims + see petty cash. Changes apply right away. Admin always keeps every permission, and a role that people still have cannot be deleted. |
+| **Login** | Sign-in page with show/hide password, a Caps Lock warning, "keep me signed in", a lock for one minute after 5 wrong passwords, and a "forgot password" hint (an admin resets it). |
 
 Spending is counted by each item's **expense date**. "Spent" means approved plus paid.
 

@@ -1,14 +1,16 @@
 import { ZodError, type ZodType } from 'zod';
 import { ready } from './bootstrap';
 import { currentUser } from './auth';
-import type { PublicUser, Role } from './types';
+import type { PublicUser } from './types';
+import type { Perm } from './perms';
 
 /** An error the screens show: `code` is a short key, `message` is for people. */
 export class HttpError extends Error {
   constructor(public status: number, public code: string, message?: string) { super(message || code); }
 }
 
-interface Options { auth?: 'none' | 'user'; roles?: Role[] }
+/** `perm`: the user needs this permission; an array means any one of them. */
+interface Options { auth?: 'none' | 'user'; perm?: Perm | Perm[] }
 interface Ctx<P> { req: Request; user: PublicUser; params: P }
 type RouteCtx = { params: Promise<Record<string, string>> };
 
@@ -21,7 +23,7 @@ export function route<P = Record<string, string>>(handler: (ctx: Ctx<P>) => Prom
       const user = opts.auth === 'none' ? null : await currentUser();
       if (opts.auth !== 'none') {
         if (!user) throw new HttpError(401, 'unauthorized', 'Please sign in again.');
-        if (opts.roles && !opts.roles.includes(user.role)) throw new HttpError(403, 'forbidden', 'You do not have permission for this.');
+        if (opts.perm && ![opts.perm].flat().some((p) => can(user, p))) throw new HttpError(403, 'forbidden', 'You do not have permission for this.');
       }
       const params = (rc?.params ? await rc.params : {}) as P;
       const out = await handler({ req, user: user as PublicUser, params });
@@ -53,4 +55,9 @@ export async function readJson<T>(req: Request, schema: ZodType<T>): Promise<T> 
   return schema.parse(data);
 }
 
-export const isManager = (u: PublicUser) => u.role === 'admin' || u.role === 'finance';
+export const can = (u: PublicUser, p: Perm) => u.permissions.includes(p);
+
+/** Throws 403 unless the user has the permission. */
+export function need(u: PublicUser, p: Perm, msg = 'You do not have permission for this.') {
+  if (!can(u, p)) throw new HttpError(403, 'forbidden', msg);
+}
