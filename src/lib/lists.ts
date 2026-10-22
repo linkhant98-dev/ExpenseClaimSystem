@@ -25,11 +25,6 @@ export async function saveDepartment(b: { name: string; active: boolean }, id?: 
 
 /* ---------- payment methods ---------- */
 export interface PayMethodDef { key: string; name: string; kind: 'petty_cash' | 'other'; refLabel: string; active: boolean }
-export const DEFAULT_PAY_METHODS: PayMethodDef[] = [
-  { key: 'petty_cash', name: 'Petty cash', kind: 'petty_cash', refLabel: 'Voucher no', active: true },
-  { key: 'bank', name: 'Bank transfer', kind: 'other', refLabel: 'Transfer ID', active: true },
-  { key: 'cash', name: 'Cash / other', kind: 'other', refLabel: 'Reference', active: true },
-];
 export async function listPayMethods(all = true): Promise<PayMethodDef[]> {
   return (await q<Row>(`SELECT * FROM payment_methods ${all ? '' : 'WHERE active'} ORDER BY sort, name`))
     .map((r) => ({ key: r.key, name: r.name, kind: r.kind, refLabel: r.ref_label, active: r.active }));

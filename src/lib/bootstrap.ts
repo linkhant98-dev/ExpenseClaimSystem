@@ -2,11 +2,10 @@ import bcrypt from 'bcryptjs';
 import { SCHEMA_SQL } from './schema';
 import { tx } from './db';
 import { defaultSettings, getSettings, saveSettings } from './settings';
-import { DEFAULT_PAY_METHODS } from './lists';
+import { DEFAULT_CATEGORIES, DEFAULT_PAY_METHODS } from './seed';
 import { migrateThreshold } from './approvals';
 import { DEFAULT_ROLES } from './perms';
 
-const DEFAULT_CATEGORIES = ['Travel', 'Transport / Taxi', 'Fuel', 'Meals', 'Accommodation', 'Office Supplies', 'Phone & Internet', 'Client Entertainment', 'Repairs & Maintenance', 'Training', 'Others'];
 
 let readyPromise: Promise<void> | null = null;
 
