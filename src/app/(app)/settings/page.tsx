@@ -37,7 +37,7 @@ export default function SettingsPage() {
 
 function General() {
   const { toast } = useApp();
-  const { data } = useLoad(() => api<{ settings: Settings; channels: { telegram: boolean; email: boolean; emailVia: string; appUrl: string } }>('settings'), []);
+  const { data } = useLoad(() => api<{ settings: Settings; channels: { telegram: boolean; email: boolean; emailVia: string; appUrl: string; apns: boolean; fcm: boolean } }>('settings'), []);
   const [s, setS] = useState<Settings | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -68,6 +68,7 @@ function General() {
         <label className="field">Company name<input className="input" value={s.companyName} onChange={(e) => set({ companyName: e.target.value })} /></label>
         <label className="field">Currency<input className="input" value={s.currency} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} placeholder="MMK, USD, SGD…" /></label>
         <label className="field">Time zone<input className="input" value={s.timezone} onChange={(e) => set({ timezone: e.target.value })} /></label>
+        <label className="field">Support email (shown on the Privacy, Support and Account deletion pages)<input className="input" type="email" value={s.supportEmail} onChange={(e) => set({ supportEmail: e.target.value })} placeholder="it-support@sunfix.com" /></label>
         <label className="field">Max file size (MB, up to 4)<input className="input num" type="number" min={1} max={4} value={s.maxAttachmentMb} onChange={(e) => set({ maxAttachmentMb: Number(e.target.value) })} /></label>
         <label className="field full">Two-level approval: claims at or above this amount also need final approval by finance/admin (0 = off)
           <input className="input num" inputMode="decimal" value={s.highValueThreshold} onChange={(e) => set({ highValueThreshold: Number(e.target.value.replace(/[^\d.]/g, '')) || 0 })} />
@@ -101,6 +102,16 @@ function General() {
           </label>
           <div className="row wrap"><input className="input grow" style={{ minWidth: 180 }} placeholder="Email to test" value={testTo.email} onChange={(e) => setTestTo({ ...testTo, email: e.target.value })} /><button className="btn" onClick={() => test('email')} disabled={!ch.email || !testTo.email}><Icon name="send" /> Send test</button></div>
           <div className="tiny muted">Links in alerts open {ch.appUrl}. Set <code>APP_URL</code> to change it.</div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-head"><h2>Phone notifications</h2><span className={`badge ${ch.apns || ch.fcm ? 't-green' : 't-gray'}`}>{ch.apns && ch.fcm ? 'iPhone + Android' : ch.apns ? 'iPhone only' : ch.fcm ? 'Android only' : 'Not set up'}</span></div>
+        <div className="card-pad stack-sm small">
+          <div className="muted">Everyone using the iPhone or Android app gets the same alerts as Telegram/email as phone notifications (each person can turn them off in Profile).</div>
+          <div><span className={`badge ${ch.apns ? 't-green' : 't-gray'}`}>iPhone {ch.apns ? 'ready' : 'off'}</span> {!ch.apns && <span className="muted">Add <code>APNS_KEY</code>, <code>APNS_KEY_ID</code>, <code>APNS_TEAM_ID</code>, <code>APNS_BUNDLE_ID</code> in Vercel.</span>}</div>
+          <div><span className={`badge ${ch.fcm ? 't-green' : 't-gray'}`}>Android {ch.fcm ? 'ready' : 'off'}</span> {!ch.fcm && <span className="muted">Add <code>FCM_SERVICE_ACCOUNT</code> (Firebase service-account JSON) in Vercel.</span>}</div>
+          <div className="tiny muted">The Alert log shows each phone notification sent and any error.</div>
         </div>
       </div>
       <div><button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button></div>

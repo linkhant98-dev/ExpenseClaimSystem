@@ -2,7 +2,7 @@
 import { after } from 'next/server';
 import { one, q, tx, type Db } from './db';
 import { HttpError, can } from './http';
-import { appUrl, notify } from './notify';
+import { appUrl, notify, RECIPIENT_COLS, toRecipient } from './notify';
 import { getSettings, todayIn } from './settings';
 import type { Fund, PettyTxn, PublicUser } from './types';
 
@@ -105,9 +105,9 @@ export async function lowBalanceAlert(fundId: string, balance: number) {
   const s = await getSettings();
   const ids = [f.custodianId, ...(await q<Row>(`SELECT u.id FROM users u LEFT JOIN roles r ON r.key = u.role
                                                  WHERE u.active AND (u.role = 'admin' OR 'petty.manage' = ANY(r.permissions))`)).map((r) => r.id)].filter(Boolean);
-  const people = await q<Row>('SELECT name, email, telegram_chat_id, notify_email, notify_telegram FROM users WHERE id = ANY($1)', [ids]);
+  const people = await q<Row>(`SELECT ${RECIPIENT_COLS} FROM users WHERE id = ANY($1) AND active`, [ids]);
   const fmt = (n: number) => `${s.currency} ${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
-  await notify(people.map((r) => ({ name: r.name, email: r.email, telegramChatId: r.telegram_chat_id, notifyEmail: r.notify_email, notifyTelegram: r.notify_telegram })), {
+  await notify(people.map(toRecipient), {
     title: `Petty cash low: ${f.name}`,
     lines: [['Balance', fmt(balance)], ['Low level', fmt(f.lowThreshold)], ['Float', fmt(f.floatAmount)], ['Top up needed', fmt(Math.max(0, f.floatAmount - balance))]],
     link: `${appUrl()}/petty-cash/${f.id}`, linkLabel: 'Open fund',

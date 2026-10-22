@@ -4,6 +4,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppProvider, Icon, initials, useApp } from './ui';
 import { api } from '@/lib/client';
+import { forgetPushToken } from '@/lib/native';
+import { NativeBridge } from './NativeBridge';
 import type { PublicUser, Settings } from '@/lib/types';
 import type { Perm } from '@/lib/perms';
 
@@ -43,7 +45,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
     api<{ claims: unknown[] }>('claims?scope=approvals').then((r) => setPending(r.claims.length)).catch(() => {});
   }, [path, user]);
 
-  const logout = async () => { await api('auth/logout', { method: 'POST' }); router.replace('/login'); router.refresh(); };
+  const logout = async () => { await forgetPushToken(); await api('auth/logout', { method: 'POST' }); router.replace('/login'); router.refresh(); };
   const tabs = [
     { href: '/', label: 'Home', icon: 'home' },
     { href: '/claims', label: 'Claims', icon: 'receipt' },
@@ -101,5 +103,5 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
 }
 
 export function Shell({ user, settings, flags, children }: { user: PublicUser; settings: Settings; flags: NavFlags; children: ReactNode }) {
-  return <AppProvider user={user} settings={settings}><Frame flags={flags}>{children}</Frame></AppProvider>;
+  return <AppProvider user={user} settings={settings}><Frame flags={flags}>{children}</Frame><NativeBridge /></AppProvider>;
 }
