@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Icon, Loading, Modal, initials, useApp, useLoad } from '@/components/ui';
 import { api, fmtDateTime } from '@/lib/client';
+import { ReceiptExport } from '@/components/ReceiptExport';
 import type { PublicUser, Role, Settings } from '@/lib/types';
 import type { Perm, RoleDef } from '@/lib/perms';
 
@@ -15,6 +16,7 @@ export default function SettingsPage() {
     ...(can('user.manage') ? [['users', 'People']] : []),
     ...(can('role.manage') ? [['roles', 'Roles & permissions']] : []),
     ...(can('category.manage') ? [['categories', 'Categories']] : []),
+    ...(can('report.view_all') ? [['receipts', 'Download receipts']] : []),
     ...(can('settings.manage') ? [['log', 'Alert log']] : []),
   ];
   const [tab, setTab] = useState(tabs[0]?.[0] ?? '');
@@ -27,6 +29,7 @@ export default function SettingsPage() {
       {tab === 'users' && <Users />}
       {tab === 'roles' && <Roles />}
       {tab === 'categories' && <Categories />}
+      {tab === 'receipts' && <ReceiptExport />}
       {tab === 'log' && <Log />}
     </div>
   );
