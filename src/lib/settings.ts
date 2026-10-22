@@ -9,6 +9,7 @@ export const defaultSettings = (): Settings => ({
   financeEmails: '',
   highValueThreshold: 0,
   maxAttachmentMb: 4,
+  supportEmail: '',
 });
 
 export async function getSettings(db?: Db): Promise<Settings> {

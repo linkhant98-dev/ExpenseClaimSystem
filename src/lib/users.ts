@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { one, q, tx } from './db';
 import { HttpError } from './http';
 import { endOtherSessions, hashSecret, checkSecret, toPublicUser, USER_SELECT, type UserRow } from './auth';
@@ -47,11 +48,11 @@ export async function saveUser(b: UserIn, id?: string): Promise<PublicUser> {
   });
 }
 
-export interface ProfileIn { name: string; email: string; telegramChatId: string; notifyEmail: boolean; notifyTelegram: boolean; approverId: string | null }
+export interface ProfileIn { name: string; email: string; telegramChatId: string; notifyEmail: boolean; notifyTelegram: boolean; notifyPush: boolean; approverId: string | null }
 export async function updateProfile(user: PublicUser, b: ProfileIn) {
   if (b.approverId === user.id) throw new HttpError(400, 'self_approver', 'You cannot be your own approver.');
-  await q('UPDATE users SET name=$2, email=$3, telegram_chat_id=$4, notify_email=$5, notify_telegram=$6, approver_id=$7 WHERE id=$1',
-    [user.id, b.name.trim(), b.email.trim(), b.telegramChatId.trim(), b.notifyEmail, b.notifyTelegram, b.approverId || null]);
+  await q('UPDATE users SET name=$2, email=$3, telegram_chat_id=$4, notify_email=$5, notify_telegram=$6, approver_id=$7, notify_push=$8 WHERE id=$1',
+    [user.id, b.name.trim(), b.email.trim(), b.telegramChatId.trim(), b.notifyEmail, b.notifyTelegram, b.approverId || null, b.notifyPush]);
 }
 
 export async function changePassword(user: PublicUser, current: string, next: string) {
@@ -74,4 +75,30 @@ export async function saveCategory(b: { name: string; yearlyBudget: number | nul
   } else {
     await q('INSERT INTO categories (name, yearly_budget, active, sort) VALUES ($1,$2,$3,(SELECT COALESCE(max(sort),0)+1 FROM categories))', [b.name.trim(), b.yearlyBudget, b.active]);
   }
+}
+
+/** "Delete my account" (App Store guideline 5.1.1(v), Google Play account deletion).
+ *  Personal details are erased and sign-in is removed for good. Submitted and paid claims stay, as accounting records
+ *  the company must keep, but they no longer link to a profile with contact details. */
+export async function deleteOwnAccount(user: PublicUser, password: string) {
+  const r = await one<UserRow>('SELECT password_hash FROM users WHERE id = $1', [user.id]);
+  if (!r || !(await checkSecret(password, r.password_hash))) throw new HttpError(400, 'bad_password', 'Your password is wrong.');
+  await tx(async (db) => {
+    if (user.role === 'admin') {
+      const others = await one<{ n: number }>(`SELECT count(*)::int AS n FROM users WHERE role = 'admin' AND active AND id <> $1`, [user.id], db);
+      if (!others!.n) throw new HttpError(400, 'last_admin', 'You are the only admin. Make someone else an admin before deleting your account.');
+    }
+    // Their unfinished work: drafts are removed, claims waiting for approval are cancelled.
+    await q(`DELETE FROM claims WHERE user_id = $1 AND status = 'draft'`, [user.id], db);
+    await q(`UPDATE claims SET status = 'cancelled', updated_at = now() WHERE user_id = $1 AND status = 'submitted'`, [user.id], db);
+    // Claims waiting for them as approver go to the approval team; funds they held lose their custodian.
+    await q(`UPDATE claims SET approver_id = NULL WHERE approver_id = $1 AND status = 'submitted'`, [user.id], db);
+    await q('UPDATE users SET approver_id = NULL WHERE approver_id = $1', [user.id], db);
+    await q('UPDATE petty_funds SET custodian_id = NULL WHERE custodian_id = $1', [user.id], db);
+    await q(`UPDATE users SET username = 'deleted-' || substr(id::text, 1, 8), name = 'Deleted user', email = '', department = '', telegram_chat_id = '',
+               notify_email = false, notify_telegram = false, notify_push = false, approver_id = NULL, active = false, deleted_at = now(),
+               password_hash = $2 WHERE id = $1`, [user.id, await hashSecret(randomBytes(24).toString('hex'))], db);
+    await q('DELETE FROM sessions WHERE user_id = $1', [user.id], db);
+    await q('DELETE FROM push_tokens WHERE user_id = $1', [user.id], db);
+  });
 }

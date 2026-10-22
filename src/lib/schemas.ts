@@ -60,6 +60,7 @@ export const ProfileSchema = z.object({
   telegramChatId: z.string().max(50).default(''),
   notifyEmail: z.boolean(),
   notifyTelegram: z.boolean(),
+  notifyPush: z.boolean().default(true),
   approverId: id.nullable().default(null),
 });
 
@@ -77,4 +78,5 @@ export const SettingsSchema = z.object({
   financeEmails: z.string().max(500).default(''),
   highValueThreshold: z.number().min(0).max(1e11),
   maxAttachmentMb: z.number().min(1).max(4),
+  supportEmail: z.string().trim().max(200).default(''),
 }).partial();

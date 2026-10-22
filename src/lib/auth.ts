@@ -24,7 +24,7 @@ export function toPublicUser(r: UserRow): PublicUser {
   return {
     id: r.id, username: r.username, name: r.name, email: r.email, department: r.department, role: r.role, roleName: r.role_name || r.role, permissions: permsFor(r.role, r.permissions),
     approverId: r.approver_id, approverName: r.approver_name || '', telegramChatId: r.telegram_chat_id,
-    notifyEmail: r.notify_email, notifyTelegram: r.notify_telegram, defaultPw: r.default_pw, active: r.active,
+    notifyEmail: r.notify_email, notifyTelegram: r.notify_telegram, notifyPush: r.notify_push ?? true, defaultPw: r.default_pw, active: r.active,
     lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
   };
 }

@@ -98,6 +98,7 @@ export function LoginForm({ company, firstRun }: { company: string; firstRun: bo
             {busy ? <><span className="spinner" style={{ width: 16, height: 16, borderWidth: 2, borderTopColor: '#fff' }} /> Signing in…</> : 'Sign in'}
           </button>
           <div className="tiny muted" style={{ textAlign: 'center' }}>After 5 wrong passwords the account locks for one minute.</div>
+          <div className="auth-links"><a href="/privacy">Privacy Policy</a><a href="/support">Support</a></div>
         </form>
       </main>
     </div>
