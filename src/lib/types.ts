@@ -7,7 +7,7 @@ export type PayMethod = 'petty_cash' | 'bank' | 'cash';
 
 export interface PublicUser {
   id: string; username: string; name: string; email: string; department: string; role: Role; roleName: string; permissions: Perm[];
-  approverId: string | null; approverName: string; telegramChatId: string; notifyEmail: boolean; notifyTelegram: boolean;
+  approverId: string | null; approverName: string; telegramChatId: string; notifyEmail: boolean; notifyTelegram: boolean; notifyPush: boolean;
   defaultPw: boolean; active: boolean; lastLoginAt: string | null;
 }
 
@@ -20,6 +20,8 @@ export interface Settings {
   /** Claims at or above this total need a second, final approval by admin/finance. 0 = off. */
   highValueThreshold: number;
   maxAttachmentMb: number;
+  /** Shown on the privacy, support and account-deletion pages. */
+  supportEmail: string;
 }
 
 export interface ClaimItem { id?: string; expenseDate: string; categoryId: string | null; categoryName?: string; description: string; amount: number }

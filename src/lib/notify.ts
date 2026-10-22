@@ -1,10 +1,16 @@
 /* Telegram and email alerts. Sending never fails the request: errors go to notify_log. */
 import { createHmac } from 'node:crypto';
 import nodemailer from 'nodemailer';
+import { pushTo } from './push';
 import { q } from './db';
 import { getSettings } from './settings';
 
-export interface Recipient { name: string; email: string; telegramChatId: string; notifyEmail: boolean; notifyTelegram: boolean }
+export interface Recipient { id?: string; name: string; email: string; telegramChatId: string; notifyEmail: boolean; notifyTelegram: boolean; notifyPush?: boolean }
+
+/** Recipients from users rows (id, name, email, telegram_chat_id, notify_*). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const toRecipient = (r: Record<string, any>): Recipient => ({ id: r.id, name: r.name, email: r.email, telegramChatId: r.telegram_chat_id, notifyEmail: r.notify_email, notifyTelegram: r.notify_telegram, notifyPush: r.notify_push });
+export const RECIPIENT_COLS = 'id, name, email, telegram_chat_id, notify_email, notify_telegram, notify_push';
 
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
 
@@ -97,6 +103,12 @@ export async function notify(people: Recipient[], a: Alert, opts: { group?: bool
   if (opts.finance && s.financeEmails) {
     const extra = s.financeEmails.split(',').map((e) => e.trim()).filter((e) => e && !seenMail.has(e.toLowerCase()));
     if (extra.length) jobs.push(sendEmail(extra.join(','), subject, html));
+  }
+  // Phone notification: title plus the first two lines; tapping it opens the page inside the app.
+  const pushIds = [...new Set(people.filter((p) => p.id && p.notifyPush !== false).map((p) => p.id!))];
+  if (pushIds.length) {
+    const body = a.lines.slice(0, 2).map(([k, v]) => `${k}: ${v}`).join(' · ');
+    jobs.push(pushTo(pushIds, a.title, body, a.link ? a.link.replace(appUrl(), '') || '/' : '/'));
   }
   await Promise.allSettled(jobs);
 }

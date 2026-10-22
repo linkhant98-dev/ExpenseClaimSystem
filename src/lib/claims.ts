@@ -2,7 +2,7 @@
 import { after } from 'next/server';
 import { one, q, tx, type Db } from './db';
 import { HttpError, can, need } from './http';
-import { appUrl, notify, type Recipient } from './notify';
+import { appUrl, notify, RECIPIENT_COLS, toRecipient, type Recipient } from './notify';
 import { getSettings, todayIn } from './settings';
 import { fundBalance, lowBalanceAlert } from './petty';
 import type { Claim, ClaimItem, PayMethod, PublicUser } from './types';
@@ -158,8 +158,7 @@ export async function updateClaim(user: PublicUser, id: string, b: ClaimIn) {
 async function recipients(ids: (string | null)[]): Promise<Recipient[]> {
   const list = ids.filter(Boolean) as string[];
   if (!list.length) return [];
-  const rows = await q<Row>('SELECT name, email, telegram_chat_id, notify_email, notify_telegram FROM users WHERE id = ANY($1) AND active', [list]);
-  return rows.map((r) => ({ name: r.name, email: r.email, telegramChatId: r.telegram_chat_id, notifyEmail: r.notify_email, notifyTelegram: r.notify_telegram }));
+  return (await q<Row>(`SELECT ${RECIPIENT_COLS} FROM users WHERE id = ANY($1) AND active`, [list])).map(toRecipient);
 }
 /** Active people whose role has this permission (admins always do). */
 export async function holders(perm: string) {
