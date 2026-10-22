@@ -41,4 +41,8 @@
     <!-- Taking receipt photos from the claim screen -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Phone notifications for approvals and payments (Android 13+ asks the user) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Fingerprint / face unlock for the app lock (Profile) -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 </manifest>
