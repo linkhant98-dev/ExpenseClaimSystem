@@ -56,12 +56,21 @@ export async function dashboard(user: PublicUser, year: number) {
   };
 }
 
-export interface ReportFilter { year: number; month?: number; basis: Basis; userId?: string; categoryId?: string }
+export interface ReportFilter { year: number; month?: number; from?: string; to?: string; basis: Basis; userId?: string; categoryId?: string }
+
+/** The filter's first and last day (from/to if given, otherwise the month or the whole year). */
+export function periodOf(f: ReportFilter) {
+  if (f.from || f.to) return { from: f.from ?? '1900-01-01', to: f.to ?? '2999-12-31' };
+  if (f.month) return { from: `${f.year}-${String(f.month).padStart(2, '0')}-01`, to: new Date(Date.UTC(f.year, f.month, 0)).toISOString().slice(0, 10) };
+  return { from: `${f.year}-01-01`, to: `${f.year}-12-31` };
+}
+
+const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export async function reportRows(user: PublicUser, f: ReportFilter) {
   const p: unknown[] = [];
   const v = (x: unknown) => { p.push(x); return `$${p.length}`; };
-  const where = [`EXTRACT(YEAR FROM i.expense_date) = ${v(f.year)}`, `c.status = ANY(${v(STATUSES[f.basis])})`];
-  if (f.month) where.push(`EXTRACT(MONTH FROM i.expense_date) = ${v(f.month)}`);
+  const { from, to } = periodOf(f);
+  const where = [`i.expense_date BETWEEN ${v(from)} AND ${v(to)}`, `c.status = ANY(${v(STATUSES[f.basis])})`];
   const uid = can(user, 'report.view_all') ? f.userId : user.id;
   if (uid) where.push(`c.user_id = ${v(uid)}`);
   if (f.categoryId) where.push(`i.category_id = ${v(f.categoryId)}`);
@@ -107,7 +116,8 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 export async function reportXlsx(user: PublicUser, f: ReportFilter) {
   const s = await getSettings();
   const rows = await reportRows(user, f);
-  const period = f.month ? `${MONTHS[f.month - 1]} ${f.year}` : String(f.year);
+  const { from, to } = periodOf(f);
+  const period = f.from || f.to ? `${fmtDay(from)} – ${fmtDay(to)}` : f.month ? `${MONTHS[f.month - 1]} ${f.year}` : String(f.year);
   const wb = new ExcelJS.Workbook();
   wb.creator = s.companyName;
   const money = `#,##0.00`;
@@ -117,7 +127,7 @@ export async function reportXlsx(user: PublicUser, f: ReportFilter) {
     ws.addRow([]);
     const h = ws.addRow(cols.map((c) => c.header));
     h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    h.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4F46E5' } }; });
+    h.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF008B47' } }; });
     cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.width; if (c.money) ws.getColumn(i + 1).numFmt = money; });
     ws.views = [{ state: 'frozen', ySplit: 4 }];
   };
@@ -158,8 +168,6 @@ export async function reportXlsx(user: PublicUser, f: ReportFilter) {
   for (const g of group(rows, (r) => r.employee)) emp.addRow([g.name, g.count, g.total]);
 
   if (can(user, 'report.view_all') && (can(user, 'petty.view') || can(user, 'petty.manage'))) {
-    const from = f.month ? `${f.year}-${String(f.month).padStart(2, '0')}-01` : `${f.year}-01-01`;
-    const to = f.month ? new Date(Date.UTC(f.year, f.month, 0)).toISOString().slice(0, 10) : `${f.year}-12-31`;
     const pt = await q<Row>(`SELECT t.*, pf.name AS fund, c.claim_no FROM petty_txns t JOIN petty_funds pf ON pf.id = t.fund_id LEFT JOIN claims c ON c.id = t.claim_id
                               WHERE t.txn_date BETWEEN $1 AND $2 ORDER BY pf.name, t.txn_date, t.created_at`, [from, to]);
     const ws = wb.addWorksheet('Petty cash');
@@ -170,7 +178,7 @@ export async function reportXlsx(user: PublicUser, f: ReportFilter) {
     ]);
     for (const t of pt) ws.addRow([t.fund, t.txn_date, t.kind, t.claim_no || '', t.note, t.amount > 0 ? t.amount : null, t.amount < 0 ? -t.amount : null, t.created_by_name]);
   }
-  return { buffer: Buffer.from(await wb.xlsx.writeBuffer()), filename: `expenses-${f.month ? `${f.year}-${String(f.month).padStart(2, '0')}` : f.year}.xlsx` };
+  return { buffer: Buffer.from(await wb.xlsx.writeBuffer()), filename: `expenses-${f.from || f.to ? `${from}_to_${to}` : f.month ? `${f.year}-${String(f.month).padStart(2, '0')}` : f.year}.xlsx` };
 }
 
 /** Attachments (names only) of the claims in a report, for the monthly ZIP the browser builds. */
@@ -178,9 +186,12 @@ export async function reportAttachments(user: PublicUser, f: ReportFilter) {
   const rows = await reportRows(user, f);
   const ids = [...new Set(rows.map((r) => r.claim_id))];
   if (!ids.length) return [];
-  const at = await q<Row>(`SELECT t.id, t.filename, t.mime, t.size, c.claim_no, u.name AS employee FROM attachments t JOIN claims c ON c.id = t.claim_id JOIN users u ON u.id = c.user_id
+  // month = the claim's first expense month inside the period, used for folders in the ZIP.
+  const firstDay = new Map<string, string>();
+  for (const r of rows) if (!firstDay.has(r.claim_id) || r.expense_date < firstDay.get(r.claim_id)!) firstDay.set(r.claim_id, r.expense_date);
+  const at = await q<Row>(`SELECT t.id, t.claim_id, t.filename, t.mime, t.size, c.claim_no, u.name AS employee FROM attachments t JOIN claims c ON c.id = t.claim_id JOIN users u ON u.id = c.user_id
                             WHERE t.claim_id = ANY($1) ORDER BY c.claim_no, t.created_at`, [ids]);
-  return at.map((a) => ({ id: a.id, filename: a.filename, mime: a.mime, size: a.size, claimNo: a.claim_no, employee: a.employee }));
+  return at.map((a) => ({ id: a.id, filename: a.filename, mime: a.mime, size: a.size, claimNo: a.claim_no, employee: a.employee, month: (firstDay.get(a.claim_id) || '').slice(0, 7) }));
 }
 
 export async function ledgerXlsx(fundName: string, currency: string, txns: { txnDate: string; kind: string; claimNo: string; note: string; amount: number; balance?: number; createdByName: string }[], opening: number) {

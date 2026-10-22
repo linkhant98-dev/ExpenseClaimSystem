@@ -2,7 +2,8 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Empty, Icon, Kpi, Loading, MonthBars, StatusBadge, useApp, useLoad } from '@/components/ui';
-import { api, ApiError, fmtDate, fmtShort, MONTHS, MONTHS_LONG, saveBlob, downloadUrl } from '@/lib/client';
+import { api, fmtDate, fmtShort, MONTHS, MONTHS_LONG, downloadUrl } from '@/lib/client';
+import { downloadReceiptsZip } from '@/lib/receipts';
 import type { ClaimStatus, PublicUser } from '@/lib/types';
 
 interface G { name: string; total: number; count: number; budget?: number | null }
@@ -11,7 +12,6 @@ interface Report {
   byCategory: G[]; byEmployee: G[]; byDepartment: G[];
   rows: { id: string; date: string; claimId: string; claimNo: string; title: string; employee: string; category: string; description: string; amount: number; status: ClaimStatus }[];
 }
-interface Att { id: string; filename: string; claimNo: string; employee: string }
 
 export default function Reports() {
   const { money, toast, can } = useApp();
@@ -35,32 +35,13 @@ export default function Reports() {
 
   const period = month ? `${MONTHS_LONG[month - 1]} ${year}` : String(year);
 
-  /** Monthly record: the Excel file plus every receipt, in folders per claim, built in the browser (no server size limit). */
+  /** The selected month or year: Excel summary plus every receipt, built in the browser (no server size limit). */
   const downloadZip = async () => {
-    if (!month) return;
     setZip('Preparing…');
     try {
-      const { default: JSZip } = await import('jszip');
-      const z = new JSZip();
-      const ym = `${year}-${String(month).padStart(2, '0')}`;
-      const x = await fetch(`/api/reports/xlsx?${qs}`);
-      if (!x.ok) throw new ApiError(x.status, 'xlsx', 'Could not build the Excel file');
-      z.file(`expenses-${ym}.xlsx`, await x.arrayBuffer());
-      const { attachments } = await api<{ attachments: Att[] }>(`reports/attachments?${qs}`);
-      const used = new Set<string>();
-      for (const [i, a] of attachments.entries()) {
-        setZip(`Adding receipts ${i + 1}/${attachments.length}…`);
-        const r = await fetch(`/api/attachments/${a.id}`);
-        if (!r.ok) continue;
-        let path = `receipts/${a.claimNo} ${a.employee.replace(/[\\/:*?"<>|]/g, '')}/${a.filename}`;
-        for (let n = 2; used.has(path); n++) path = path.replace(/(\.\w+)?$/, ` (${n})$1`);
-        used.add(path);
-        z.file(path, await r.arrayBuffer());
-      }
-      setZip('Compressing…');
-      const blob = await z.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
-      await saveBlob(blob, `expense-record-${ym}.zip`);
-      toast(`Downloaded ${attachments.length} receipt(s) + Excel`);
+      const name = `expense-record-${month ? `${year}-${String(month).padStart(2, '0')}` : year}.zip`;
+      const r = await downloadReceiptsZip(qs, name, (msg, pct) => setZip(`${msg.replace('…', '')} ${pct}%`));
+      toast(`Downloaded ${r.receipts} receipt(s) + Excel`);
     } catch (e) { toast((e as Error).message); } finally { setZip(''); }
   };
 
@@ -72,7 +53,7 @@ export default function Reports() {
         <div><h1>Reports</h1><div className="muted small">{mgr ? 'Company expenses' : 'Your expenses'} · {period} · by expense date</div></div>
         <div className="row wrap">
           <button className="btn" onClick={() => downloadUrl(`/api/reports/xlsx?${qs}`, 'expenses.xlsx').catch((e) => toast(e.message))}><Icon name="download" /> Excel</button>
-          <button className="btn primary" onClick={downloadZip} disabled={!month || !!zip} title={month ? '' : 'Pick a month first'}><Icon name="download" /> {zip || 'Monthly record (.zip)'}</button>
+          <button className="btn primary" onClick={downloadZip} disabled={!!zip}><Icon name="download" /> {zip || `Receipts + Excel (.zip)`}</button>
         </div>
       </div>
 
@@ -86,7 +67,7 @@ export default function Reports() {
           {mgr && <label className="field">Employee<select className="input" value={userId} onChange={(e) => setUserId(e.target.value)}><option value="">Everyone</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>}
           <label className="field">Category<select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">All categories</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
         </div>
-        {!month && <div className="tiny muted" style={{ marginTop: 10 }}>Tip: pick a month (or tap a bar below) to download that month&apos;s record with all receipts attached.</div>}
+        <div className="tiny muted" style={{ marginTop: 10 }}>Tip: tap a bar to see one month. For any other date range, use <b>Settings → Download receipts</b>{mgr ? '' : ' (finance/admin)'}.</div>
       </div>
 
       {error && <div className="alert error">{error}</div>}

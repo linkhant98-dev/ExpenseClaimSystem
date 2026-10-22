@@ -2,7 +2,7 @@ import { one, q, type Db } from './db';
 import type { Settings } from './types';
 
 export const defaultSettings = (): Settings => ({
-  companyName: 'My Company',
+  companyName: 'Sunfix',
   currency: 'MMK',
   timezone: 'Asia/Yangon',
   telegramGroupChatId: '',

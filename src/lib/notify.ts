@@ -74,12 +74,12 @@ function telegramText(a: Alert) {
 }
 
 function emailHtml(a: Alert, company: string) {
-  const rows = a.lines.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#64748b">${esc(k)}</td><td style="padding:6px 0;font-weight:600;color:#0f172a">${esc(v)}</td></tr>`).join('');
-  return `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px">
-    <div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.06em">${esc(company)} · Expense Claims</div>
-    <h2 style="margin:8px 0 16px;font-size:20px;color:#0f172a">${esc(a.title)}</h2>
+  const rows = a.lines.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#596579">${esc(k)}</td><td style="padding:6px 0;font-weight:600;color:#111e2a">${esc(v)}</td></tr>`).join('');
+  return `<div style="font-family:'Open Sans',-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:520px;margin:auto;padding:24px;border:1px solid #dce5df;border-top:4px solid #008b47;border-radius:10px">
+    <div style="font-size:12px;color:#008b47;font-weight:700;text-transform:uppercase;letter-spacing:.14em">${esc(company)} · Expense Claims</div>
+    <h2 style="margin:8px 0 16px;font-size:20px;color:#111e2a">${esc(a.title)}</h2>
     <table style="border-collapse:collapse;font-size:14px">${rows}</table>
-    ${a.link ? `<p style="margin-top:20px"><a href="${a.link}" style="background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">${esc(a.linkLabel || 'Open')}</a></p>` : ''}
+    ${a.link ? `<p style="margin-top:20px"><a href="${a.link}" style="background:#008b47;color:#fff;padding:12px 20px;border-radius:7px;text-decoration:none;font-weight:600">${esc(a.linkLabel || 'Open')}</a></p>` : ''}
   </div>`;
 }
 

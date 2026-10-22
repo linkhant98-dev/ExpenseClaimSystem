@@ -33,7 +33,9 @@ export function rowToClaim(r: Row): Claim {
 }
 
 /* ---------- who may do what ---------- */
-export const canView = (u: PublicUser, c: Claim) =>
+/** Drafts are private to their owner until submitted. */
+export const canView = (u: PublicUser, c: Claim) => c.userId === u.id || (c.status !== 'draft' && seesClaim(u, c));
+const seesClaim = (u: PublicUser, c: Claim) =>
   can(u, 'claim.view_all') || can(u, 'claim.approve_any') || c.userId === u.id || c.approverId === u.id || c.decidedById === u.id || c.level1ById === u.id ||
   (can(u, 'claim.pay') && (c.status === 'approved' || c.status === 'paid')) ||
   (can(u, 'claim.approve_final') && c.status === 'submitted' && c.approverId === null);
@@ -93,6 +95,8 @@ export async function listClaims(user: PublicUser, f: ListFilter) {
     const extra = [can(user, 'claim.pay') ? `c.status IN ('approved','paid')` : '', can(user, 'claim.approve_final') ? `(c.status = 'submitted' AND c.approver_id IS NULL)` : ''].filter(Boolean);
     where.push(`(c.user_id = ${me} OR c.approver_id = ${me} OR c.decided_by = ${me} OR c.level1_by = ${me}${extra.map((x) => ' OR ' + x).join('')})`);
   }
+  // Other people's drafts stay private.
+  if (f.scope !== 'mine') where.push(`(c.status <> 'draft' OR c.user_id = ${v(user.id)})`);
   if (f.status) where.push(`c.status = ${v(f.status)}`);
   if (f.userId) where.push(`c.user_id = ${v(f.userId)}`);
   if (f.year) where.push(`EXTRACT(YEAR FROM COALESCE(c.submitted_at, c.created_at)) = ${v(f.year)}`);
