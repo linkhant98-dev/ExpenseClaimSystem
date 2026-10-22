@@ -18,6 +18,6 @@ if (existsSync('android/app/src/main/res')) {
     writeFileSync(`${dir}/ic_launcher_foreground.png`, png(108 * k, (x, y) => glyph(x, y, 0.62)));
   }
   writeFileSync('android/app/src/main/res/values/ic_launcher_background.xml',
-    '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#4F46E5</color>\n</resources>\n');
+    '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#008B47</color>\n</resources>\n');
   console.log('Android icons written');
 }
