@@ -19,7 +19,7 @@ export const ActionSchema = z.object({
   action: z.enum(['submit', 'approve', 'reject', 'pay', 'unpay', 'withdraw', 'cancel']),
   note: z.string().max(1000).default(''),
   pay: z.object({
-    method: z.enum(['petty_cash', 'bank', 'cash']),
+    method: z.string().trim().min(1).max(40),
     fundId: id.nullable().default(null),
     ref: z.string().max(200).default(''),
     date,
@@ -79,4 +79,8 @@ export const SettingsSchema = z.object({
   highValueThreshold: z.number().min(0).max(1e11),
   maxAttachmentMb: z.number().min(1).max(4),
   supportEmail: z.string().trim().max(200).default(''),
+  appName: z.string().trim().min(1).max(40),
+  primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'use a colour like #008b47'),
+  claimNoFormat: z.string().trim().min(3).max(40).refine((f) => /\{SEQ[3-8]\}/.test(f), 'must contain a sequence like {SEQ5}')
+    .refine((f) => /^[A-Za-z0-9{}\-_/.]+$/.test(f), 'letters, numbers, - _ / . and {tokens} only'),
 }).partial();

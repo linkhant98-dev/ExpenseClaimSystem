@@ -156,6 +156,71 @@ CREATE INDEX IF NOT EXISTS push_tokens_user ON push_tokens(user_id);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_push boolean NOT NULL DEFAULT true;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 
+-- Integration keys entered in Settings → Integrations (encrypted, see config.ts).
+CREATE TABLE IF NOT EXISTS app_secrets (
+  key text PRIMARY KEY,
+  value text NOT NULL,
+  updated_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Lists an admin manages: departments and payment methods (petty_cash is linked to the funds).
+CREATE TABLE IF NOT EXISTS departments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL UNIQUE,
+  active boolean NOT NULL DEFAULT true,
+  sort int NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS payment_methods (
+  key text PRIMARY KEY,
+  name text NOT NULL,
+  kind text NOT NULL DEFAULT 'other' CHECK (kind IN ('petty_cash','other')),
+  ref_label text NOT NULL DEFAULT 'Reference',
+  active boolean NOT NULL DEFAULT true,
+  sort int NOT NULL DEFAULT 0
+);
+ALTER TABLE claims DROP CONSTRAINT IF EXISTS claims_pay_method_check;
+
+-- Claim numbers from Settings → Lists → Claim number format; one counter per period ("2026", "2026-10" or "all").
+CREATE TABLE IF NOT EXISTS claim_counters (
+  scope text PRIMARY KEY,
+  n int NOT NULL DEFAULT 0
+);
+
+-- Approval workflow: extra levels by amount. Level 1 is always the claimant's approver.
+CREATE TABLE IF NOT EXISTS approval_rules (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  min_amount numeric(14,2) NOT NULL CHECK (min_amount >= 0),
+  approver_type text NOT NULL CHECK (approver_type IN ('team','role','user')),
+  role_key text,
+  user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+  label text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+-- The levels a claim must pass (snapshot taken when it is submitted) and where it is now.
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS stages jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS stage int NOT NULL DEFAULT 0;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS approver_role text;
+CREATE TABLE IF NOT EXISTS claim_approvals (
+  id bigserial PRIMARY KEY,
+  claim_id uuid NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+  stage int NOT NULL,
+  label text NOT NULL DEFAULT '',
+  user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  user_name text NOT NULL DEFAULT '',
+  note text NOT NULL DEFAULT '',
+  at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS claim_approvals_claim ON claim_approvals(claim_id);
+
+-- Uploaded branding files (logo).
+CREATE TABLE IF NOT EXISTS assets (
+  key text PRIMARY KEY,
+  mime text NOT NULL,
+  data bytea NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS notify_log (
   id bigserial PRIMARY KEY,
   channel text NOT NULL,

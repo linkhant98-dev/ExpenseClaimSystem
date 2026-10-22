@@ -10,6 +10,10 @@ export const defaultSettings = (): Settings => ({
   highValueThreshold: 0,
   maxAttachmentMb: 4,
   supportEmail: '',
+  appName: 'Expense Claims',
+  primaryColor: '#008b47',
+  logoVersion: 0,
+  claimNoFormat: 'EC-{YYYY}-{SEQ5}',
 });
 
 export async function getSettings(db?: Db): Promise<Settings> {

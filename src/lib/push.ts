@@ -1,36 +1,38 @@
 /* Phone push notifications without extra libraries: Apple (APNs, HTTP/2 + ES256 token) and Google (FCM HTTP v1 + service account).
-   Env: APNS_KEY (the .p8 file contents), APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID; FCM_SERVICE_ACCOUNT (the service-account JSON). */
+   Keys come from Settings → Integrations or the environment: APNS_KEY (.p8 contents), APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID;
+   FCM_SERVICE_ACCOUNT (the service-account JSON). */
 import { connect } from 'node:http2';
 import { createSign, sign as edSign } from 'node:crypto';
 import { q } from './db';
+import { getConfig, type Config } from './config';
 
 const b64u = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 const pem = (s: string) => s.replace(/\\n/g, '\n');
 
-export const apnsReady = () => !!(process.env.APNS_KEY && process.env.APNS_KEY_ID && process.env.APNS_TEAM_ID && process.env.APNS_BUNDLE_ID);
-export const fcmReady = () => !!process.env.FCM_SERVICE_ACCOUNT;
+export const apnsReady = (c: Config) => !!(c.APNS_KEY && c.APNS_KEY_ID && c.APNS_TEAM_ID && c.APNS_BUNDLE_ID);
+export const fcmReady = (c: Config) => !!c.FCM_SERVICE_ACCOUNT;
 
 /* ---------- Apple ---------- */
-let apnsJwt: { token: string; at: number } | null = null;
-function apnsToken() {
-  // Apple accepts a token for up to an hour; refresh after 50 minutes.
-  if (apnsJwt && Date.now() - apnsJwt.at < 50 * 60e3) return apnsJwt.token;
-  const head = b64u(JSON.stringify({ alg: 'ES256', kid: process.env.APNS_KEY_ID }));
-  const body = b64u(JSON.stringify({ iss: process.env.APNS_TEAM_ID, iat: Math.floor(Date.now() / 1000) }));
-  const sig = edSign('sha256', Buffer.from(`${head}.${body}`), { key: pem(process.env.APNS_KEY!), dsaEncoding: 'ieee-p1363' });
-  apnsJwt = { token: `${head}.${body}.${b64u(sig)}`, at: Date.now() };
+let apnsJwt: { token: string; at: number; kid: string } | null = null;
+function apnsToken(c: Config) {
+  // Apple accepts a token for up to an hour; refresh after 50 minutes or when the key changes.
+  if (apnsJwt && apnsJwt.kid === c.APNS_KEY_ID && Date.now() - apnsJwt.at < 50 * 60e3) return apnsJwt.token;
+  const head = b64u(JSON.stringify({ alg: 'ES256', kid: c.APNS_KEY_ID }));
+  const body = b64u(JSON.stringify({ iss: c.APNS_TEAM_ID, iat: Math.floor(Date.now() / 1000) }));
+  const sig = edSign('sha256', Buffer.from(`${head}.${body}`), { key: pem(c.APNS_KEY), dsaEncoding: 'ieee-p1363' });
+  apnsJwt = { token: `${head}.${body}.${b64u(sig)}`, at: Date.now(), kid: c.APNS_KEY_ID };
   return apnsJwt.token;
 }
 
-function apnsSend(host: string, token: string, payload: object): Promise<{ status: number; reason: string }> {
+function apnsSend(c: Config, host: string, token: string, payload: object): Promise<{ status: number; reason: string }> {
   return new Promise((resolve) => {
     const client = connect(`https://${host}`);
     const done = (r: { status: number; reason: string }) => { client.close(); resolve(r); };
     client.on('error', (e) => done({ status: 0, reason: String(e) }));
     client.setTimeout(10_000, () => done({ status: 0, reason: 'timeout' }));
     const req = client.request({
-      ':method': 'POST', ':path': `/3/device/${token}`, authorization: `bearer ${apnsToken()}`,
-      'apns-topic': process.env.APNS_BUNDLE_ID!, 'apns-push-type': 'alert', 'apns-priority': '10', 'content-type': 'application/json',
+      ':method': 'POST', ':path': `/3/device/${token}`, authorization: `bearer ${apnsToken(c)}`,
+      'apns-topic': c.APNS_BUNDLE_ID, 'apns-push-type': 'alert', 'apns-priority': '10', 'content-type': 'application/json',
     });
     let status = 0, data = '';
     req.on('response', (h) => { status = Number(h[':status']); });
@@ -42,19 +44,19 @@ function apnsSend(host: string, token: string, payload: object): Promise<{ statu
 }
 
 /** App Store and TestFlight builds use production APNs; builds run from Xcode use the sandbox. Try production, then sandbox. */
-async function sendApple(token: string, title: string, body: string, url: string) {
+async function sendApple(c: Config, token: string, title: string, body: string, url: string) {
   const payload = { aps: { alert: { title, body }, sound: 'default' }, url };
-  let r = await apnsSend('api.push.apple.com', token, payload);
-  if (r.status === 400 && r.reason === 'BadDeviceToken') r = await apnsSend('api.sandbox.push.apple.com', token, payload);
+  let r = await apnsSend(c, 'api.push.apple.com', token, payload);
+  if (r.status === 400 && r.reason === 'BadDeviceToken') r = await apnsSend(c, 'api.sandbox.push.apple.com', token, payload);
   const dead = r.status === 410 || (r.status === 400 && (r.reason === 'BadDeviceToken' || r.reason === 'DeviceTokenNotForTopic'));
   return { ok: r.status === 200, dead, error: r.status === 200 ? '' : `${r.status} ${r.reason}` };
 }
 
 /* ---------- Google ---------- */
-let fcmAuth: { token: string; exp: number; project: string } | null = null;
-async function fcmAccess() {
-  if (fcmAuth && Date.now() < fcmAuth.exp - 60e3) return fcmAuth;
-  const sa = JSON.parse(process.env.FCM_SERVICE_ACCOUNT!) as { client_email: string; private_key: string; project_id: string };
+let fcmAuth: { token: string; exp: number; project: string; email: string } | null = null;
+async function fcmAccess(c: Config) {
+  const sa = JSON.parse(c.FCM_SERVICE_ACCOUNT) as { client_email: string; private_key: string; project_id: string };
+  if (fcmAuth && fcmAuth.email === sa.client_email && Date.now() < fcmAuth.exp - 60e3) return fcmAuth;
   const now = Math.floor(Date.now() / 1000);
   const head = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const claims = b64u(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
@@ -66,12 +68,12 @@ async function fcmAccess() {
   });
   const j = await r.json() as { access_token?: string; expires_in?: number; error_description?: string };
   if (!j.access_token) throw new Error(`FCM auth failed: ${j.error_description || r.status}`);
-  fcmAuth = { token: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000, project: sa.project_id };
+  fcmAuth = { token: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000, project: sa.project_id, email: sa.client_email };
   return fcmAuth;
 }
 
-async function sendGoogle(token: string, title: string, body: string, url: string) {
-  const a = await fcmAccess();
+async function sendGoogle(c: Config, token: string, title: string, body: string, url: string) {
+  const a = await fcmAccess(c);
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${a.project}/messages:send`, {
     method: 'POST', headers: { authorization: `Bearer ${a.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ message: { token, notification: { title, body }, data: { url }, android: { priority: 'high', notification: { color: '#008B47', sound: 'default' } } } }),
@@ -84,12 +86,13 @@ async function sendGoogle(token: string, title: string, body: string, url: strin
 
 /** Sends to every phone of these people. Tokens Apple/Google say are gone are removed. */
 export async function pushTo(userIds: string[], title: string, body: string, url: string) {
-  if (!userIds.length || (!apnsReady() && !fcmReady())) return;
+  const c = await getConfig();
+  if (!userIds.length || (!apnsReady(c) && !fcmReady(c))) return;
   const tokens = await q<{ token: string; platform: string }>('SELECT token, platform FROM push_tokens WHERE user_id = ANY($1)', [userIds]);
   await Promise.allSettled(tokens.map(async (t) => {
-    if (t.platform === 'ios' ? !apnsReady() : !fcmReady()) return;
+    if (t.platform === 'ios' ? !apnsReady(c) : !fcmReady(c)) return;
     let r: { ok: boolean; dead: boolean; error: string };
-    try { r = t.platform === 'ios' ? await sendApple(t.token, title, body, url) : await sendGoogle(t.token, title, body, url); }
+    try { r = t.platform === 'ios' ? await sendApple(c, t.token, title, body, url) : await sendGoogle(c, t.token, title, body, url); }
     catch (e) { r = { ok: false, dead: false, error: String(e) }; }
     if (r.dead) await q('DELETE FROM push_tokens WHERE token = $1', [t.token]);
     await q('INSERT INTO notify_log (channel, target, subject, ok, error) VALUES ($1,$2,$3,$4,$5)',

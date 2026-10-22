@@ -110,6 +110,6 @@ export async function lowBalanceAlert(fundId: string, balance: number) {
   await notify(people.map(toRecipient), {
     title: `Petty cash low: ${f.name}`,
     lines: [['Balance', fmt(balance)], ['Low level', fmt(f.lowThreshold)], ['Float', fmt(f.floatAmount)], ['Top up needed', fmt(Math.max(0, f.floatAmount - balance))]],
-    link: `${appUrl()}/petty-cash/${f.id}`, linkLabel: 'Open fund',
+    link: `${await appUrl()}/petty-cash/${f.id}`, linkLabel: 'Open fund',
   }, { group: true, finance: true });
 }
