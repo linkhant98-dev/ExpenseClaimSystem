@@ -17,7 +17,8 @@ async function call(who, path, opts = {}) {
   return j;
 }
 await call('admin', 'auth/login', { body: { username: 'admin', password: 'admin' } });
-await call('admin', 'settings', { method: 'PUT', body: { companyName: 'Sunfix', currency: 'MMK', highValueThreshold: 500000 } });
+await call('admin', 'settings', { method: 'PUT', body: { companyName: 'Sunfix', currency: 'MMK' } });
+await call('admin', 'approval-rules', { body: { minAmount: 500000, kind: 'team', label: 'Finance final approval' } });
 const cats = Object.fromEntries((await call('admin', 'categories')).categories.map((c) => [c.name, c.id]));
 for (const [n, b] of [['Travel', 3000000], ['Meals', 1200000], ['Office Supplies', 800000], ['Fuel', 1500000]])
   await call('admin', `categories/${cats[n]}`, { method: 'PUT', body: { name: n, yearlyBudget: b, active: true } });

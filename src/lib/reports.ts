@@ -76,9 +76,9 @@ export async function reportRows(user: PublicUser, f: ReportFilter) {
   if (f.categoryId) where.push(`i.category_id = ${v(f.categoryId)}`);
   return q<Row>(`SELECT i.id, i.expense_date, i.description, i.amount, COALESCE(cat.name, 'Uncategorised') AS category, cat.yearly_budget,
                         c.id AS claim_id, c.claim_no, c.title, c.status, c.pay_method, c.pay_ref, c.paid_at, c.decided_at,
-                        u.name AS employee, u.department, a.name AS approver, f.name AS fund
+                        u.name AS employee, u.department, a.name AS approver, f.name AS fund, pm.name AS pay_name
                    FROM claim_items i JOIN claims c ON c.id = i.claim_id JOIN users u ON u.id = c.user_id
-                   LEFT JOIN categories cat ON cat.id = i.category_id LEFT JOIN users a ON a.id = c.decided_by LEFT JOIN petty_funds f ON f.id = c.fund_id
+                   LEFT JOIN categories cat ON cat.id = i.category_id LEFT JOIN users a ON a.id = c.decided_by LEFT JOIN petty_funds f ON f.id = c.fund_id LEFT JOIN payment_methods pm ON pm.key = c.pay_method
                   WHERE ${where.join(' AND ')} ORDER BY i.expense_date, c.claim_no, i.sort`, p);
 }
 
@@ -127,7 +127,7 @@ export async function reportXlsx(user: PublicUser, f: ReportFilter) {
     ws.addRow([]);
     const h = ws.addRow(cols.map((c) => c.header));
     h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    h.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF008B47' } }; });
+    h.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + (s.primaryColor || '#008b47').slice(1).toUpperCase() } }; });
     cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.width; if (c.money) ws.getColumn(i + 1).numFmt = money; });
     ws.views = [{ state: 'frozen', ySplit: 4 }];
   };
@@ -141,7 +141,7 @@ export async function reportXlsx(user: PublicUser, f: ReportFilter) {
   ]);
   for (const r of rows) {
     items.addRow([r.expense_date, r.claim_no, r.employee, r.department, r.category, r.description, r.amount, r.status, r.approver || '',
-      r.pay_method ? (r.pay_method === 'petty_cash' ? `Petty cash${r.fund ? ' · ' + r.fund : ''}` : r.pay_method) : '']);
+      r.pay_method ? `${r.pay_name || r.pay_method}${r.fund ? ' · ' + r.fund : ''}` : '']);
   }
   const tr = items.addRow(['', '', '', '', '', 'TOTAL', rows.reduce((t, r) => t + r.amount, 0)]);
   tr.font = { bold: true };
@@ -156,7 +156,7 @@ export async function reportXlsx(user: PublicUser, f: ReportFilter) {
   for (const r of rows) { const c = byClaim.get(r.claim_id) ?? { ...r, sum: 0 }; c.sum += r.amount; byClaim.set(r.claim_id, c); }
   for (const c of byClaim.values()) {
     claims.addRow([c.claim_no, c.title, c.employee, c.sum, c.status, c.decided_at ? new Date(c.decided_at).toISOString().slice(0, 10) : '',
-      c.paid_at ? new Date(c.paid_at).toISOString().slice(0, 10) : '', c.pay_method === 'petty_cash' ? 'Petty cash' : c.pay_method || '', c.pay_ref || '']);
+      c.paid_at ? new Date(c.paid_at).toISOString().slice(0, 10) : '', c.pay_name || c.pay_method || '', c.pay_ref || '']);
   }
 
   const cat = wb.addWorksheet('By category');

@@ -27,6 +27,8 @@ export async function saveUser(b: UserIn, id?: string): Promise<PublicUser> {
   const vals = [username, b.name.trim(), b.email.trim(), b.department.trim(), b.role, b.approverId || null, b.telegramChatId.trim(), b.active];
   if (!(await roleExists(b.role))) throw new HttpError(400, 'bad_role', 'That role does not exist.');
   return tx(async (db) => {
+    // A department typed for someone joins the department list.
+    if (b.department.trim()) await q('INSERT INTO departments (name) VALUES ($1) ON CONFLICT (name) DO NOTHING', [b.department.trim()], db);
     let uid = id;
     if (id) {
       if (b.role !== 'admin' || !b.active) {

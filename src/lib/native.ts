@@ -56,9 +56,9 @@ export async function biometry(): Promise<Biometry> {
   } catch { return { available: false, label: '' }; }
 }
 
-export async function verifyBiometric(reason: string) {
+export async function verifyBiometric(title: string, reason: string) {
   const { NativeBiometric } = await import('@capgo/capacitor-native-biometric');
-  await NativeBiometric.verifyIdentity({ reason, title: 'Unlock Expense Claims', subtitle: reason, negativeButtonText: 'Cancel', useFallback: true });
+  await NativeBiometric.verifyIdentity({ reason, title, subtitle: reason, negativeButtonText: 'Cancel', useFallback: true });
 }
 
 export const lockEnabled = () => isNative() && store.get(LOCK_KEY) === '1';

@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppProvider, Icon, initials, useApp } from './ui';
 import { api } from '@/lib/client';
+import { logoUrl } from '@/lib/theme';
 import { forgetPushToken } from '@/lib/native';
 import { NativeBridge } from './NativeBridge';
 import type { PublicUser, Settings } from '@/lib/types';
@@ -58,8 +59,8 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
-          <img src="/sunfix-logo.png" className="logo" alt="Sunfix" />
-          <div className="eyebrow" style={{ fontSize: 10.5 }}>Expense Claims</div>
+          <img src={logoUrl(settings)} className="logo" alt={settings.companyName} />
+          <div className="eyebrow" style={{ fontSize: 10.5 }}>{settings.appName}</div>
           {settings.companyName && settings.companyName !== 'Sunfix' && <span className="brand-sub" style={{ marginTop: -4 }}>{settings.companyName}</span>}
         </div>
         {user.permissions.includes('claim.create') && <Link href="/claims/new" className="btn primary block" style={{ marginBottom: 14 }}><Icon name="plus" /> New claim</Link>}
@@ -79,7 +80,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
       </aside>
       <div className="main">
         <header className="topbar">
-          <div className="brand grow" style={{ gap: 10 }}><img src="/sunfix-logo.png" className="logo logo-sm" alt="Sunfix" /><span className="eyebrow ellipsis" style={{ fontSize: 10 }}>Expense Claims</span></div>
+          <div className="brand grow" style={{ gap: 10 }}><img src={logoUrl(settings)} className="logo logo-sm" alt={settings.companyName} /><span className="eyebrow ellipsis" style={{ fontSize: 10 }}>{settings.appName}</span></div>
           <Link href="/profile" className="avatar" aria-label="Profile">{initials(user.name)}</Link>
         </header>
         {user.defaultPw && (

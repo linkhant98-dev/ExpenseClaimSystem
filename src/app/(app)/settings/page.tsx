@@ -3,6 +3,10 @@ import { useEffect, useState } from 'react';
 import { Icon, Loading, Modal, initials, useApp, useLoad } from '@/components/ui';
 import { api, fmtDateTime } from '@/lib/client';
 import { ReceiptExport } from '@/components/ReceiptExport';
+import { Integrations } from '@/components/settings/Integrations';
+import { Branding } from '@/components/settings/Branding';
+import { Lists } from '@/components/settings/Lists';
+import { Workflow } from '@/components/settings/Workflow';
 import type { PublicUser, Role, Settings } from '@/lib/types';
 import type { Perm, RoleDef } from '@/lib/perms';
 
@@ -12,20 +16,28 @@ const loadRoles = () => api<{ roles: RoleDef[]; permissions: PermInfo[] }>('role
 export default function SettingsPage() {
   const { can } = useApp();
   const tabs = [
-    ...(can('settings.manage') ? [['general', 'General & alerts']] : []),
+    ...(can('settings.manage') ? [['general', 'General & alerts'], ['branding', 'Branding'], ['integrations', 'Integrations'], ['workflow', 'Approval workflow']] : []),
     ...(can('user.manage') ? [['users', 'People']] : []),
     ...(can('role.manage') ? [['roles', 'Roles & permissions']] : []),
+    ...(can('settings.manage') || can('user.manage') ? [['lists', 'Lists']] : []),
     ...(can('category.manage') ? [['categories', 'Categories']] : []),
     ...(can('report.view_all') ? [['receipts', 'Download receipts']] : []),
     ...(can('settings.manage') ? [['log', 'Alert log']] : []),
   ];
-  const [tab, setTab] = useState(tabs[0]?.[0] ?? '');
+  // Remember the tab in the address (#workflow), so a reload or a shared link opens it again.
+  const [tab, setTabState] = useState(tabs[0]?.[0] ?? '');
+  useEffect(() => { const h = window.location.hash.slice(1); if (tabs.some(([k]) => k === h)) setTabState(h); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const setTab = (k: string) => { setTabState(k); history.replaceState(null, '', `#${k}`); };
   return (
     <div className="page stack">
-      <div className="page-head" style={{ marginBottom: 0 }}><div><h1>Settings</h1><div className="muted small">Company, people, roles and alerts</div></div></div>
+      <div className="page-head" style={{ marginBottom: 0 }}><div><h1>Settings</h1><div className="muted small">Company, branding, integrations, people, approval workflow and lists</div></div></div>
       {tabs.length === 0 && <div className="alert warn">Your role has no settings permissions.</div>}
       <div className="seg">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'general' && <General />}
+      {tab === 'branding' && <Branding />}
+      {tab === 'integrations' && <Integrations />}
+      {tab === 'workflow' && <Workflow />}
+      {tab === 'lists' && <Lists />}
       {tab === 'users' && <Users />}
       {tab === 'roles' && <Roles />}
       {tab === 'categories' && <Categories />}
@@ -70,15 +82,12 @@ function General() {
         <label className="field">Time zone<input className="input" value={s.timezone} onChange={(e) => set({ timezone: e.target.value })} /></label>
         <label className="field">Support email (shown on the Privacy, Support and Account deletion pages)<input className="input" type="email" value={s.supportEmail} onChange={(e) => set({ supportEmail: e.target.value })} placeholder="it-support@sunfix.com" /></label>
         <label className="field">Max file size (MB, up to 4)<input className="input num" type="number" min={1} max={4} value={s.maxAttachmentMb} onChange={(e) => set({ maxAttachmentMb: Number(e.target.value) })} /></label>
-        <label className="field full">Two-level approval: claims at or above this amount also need final approval by finance/admin (0 = off)
-          <input className="input num" inputMode="decimal" value={s.highValueThreshold} onChange={(e) => set({ highValueThreshold: Number(e.target.value.replace(/[^\d.]/g, '')) || 0 })} />
-        </label>
       </div>
 
       <div className="card">
         <div className="card-head"><h2>Telegram alerts</h2><span className={`badge ${ch.telegram ? 't-green' : 't-gray'}`}>{ch.telegram ? 'Bot connected' : 'Not set up'}</span></div>
         <div className="card-pad stack">
-          {!ch.telegram && <div className="alert warn">Create a bot with <b>@BotFather</b> in Telegram and add its token as <code>TELEGRAM_BOT_TOKEN</code> in Vercel → Project → Settings → Environment Variables, then redeploy.</div>}
+          {!ch.telegram && <div className="alert warn">Create a bot with <b>@BotFather</b> in Telegram and add its token as <code>TELEGRAM_BOT_TOKEN</code> in <a href="#integrations" onClick={() => location.reload()}>Settings → Integrations</a> (or in Vercel).</div>}
           <div className="small muted">Each person connects their own Telegram from <b>Profile → Connect Telegram</b>. Optionally also send every alert to a group: add the bot to the group, send any message there, then press “Find chats”.</div>
           <div className="row wrap">
             <label className="field grow">Group chat ID (optional)<input className="input" value={s.telegramGroupChatId} onChange={(e) => set({ telegramGroupChatId: e.target.value.trim() })} placeholder="-1001234567890" /></label>
@@ -96,12 +105,12 @@ function General() {
       <div className="card">
         <div className="card-head"><h2>Email alerts</h2><span className={`badge ${ch.email ? 't-green' : 't-gray'}`}>{ch.email ? `Via ${ch.emailVia}` : 'Not set up'}</span></div>
         <div className="card-pad stack">
-          {!ch.email && <div className="alert warn">Add <code>RESEND_API_KEY</code> (resend.com) or SMTP settings (<code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, <code>MAIL_FROM</code>) in Vercel, then redeploy.</div>}
+          {!ch.email && <div className="alert warn">Add a Resend API key or SMTP server in <a href="#integrations" onClick={() => location.reload()}>Settings → Integrations</a>.</div>}
           <label className="field">Finance team emails (comma separated) — get “ready to pay” and low petty cash alerts
             <input className="input" value={s.financeEmails} onChange={(e) => set({ financeEmails: e.target.value })} placeholder="finance@company.com, accounts@company.com" />
           </label>
           <div className="row wrap"><input className="input grow" style={{ minWidth: 180 }} placeholder="Email to test" value={testTo.email} onChange={(e) => setTestTo({ ...testTo, email: e.target.value })} /><button className="btn" onClick={() => test('email')} disabled={!ch.email || !testTo.email}><Icon name="send" /> Send test</button></div>
-          <div className="tiny muted">Links in alerts open {ch.appUrl}. Set <code>APP_URL</code> to change it.</div>
+          <div className="tiny muted">Links in alerts open {ch.appUrl}. Change it in Settings → Integrations.</div>
         </div>
       </div>
 
@@ -109,8 +118,8 @@ function General() {
         <div className="card-head"><h2>Phone notifications</h2><span className={`badge ${ch.apns || ch.fcm ? 't-green' : 't-gray'}`}>{ch.apns && ch.fcm ? 'iPhone + Android' : ch.apns ? 'iPhone only' : ch.fcm ? 'Android only' : 'Not set up'}</span></div>
         <div className="card-pad stack-sm small">
           <div className="muted">Everyone using the iPhone or Android app gets the same alerts as Telegram/email as phone notifications (each person can turn them off in Profile).</div>
-          <div><span className={`badge ${ch.apns ? 't-green' : 't-gray'}`}>iPhone {ch.apns ? 'ready' : 'off'}</span> {!ch.apns && <span className="muted">Add <code>APNS_KEY</code>, <code>APNS_KEY_ID</code>, <code>APNS_TEAM_ID</code>, <code>APNS_BUNDLE_ID</code> in Vercel.</span>}</div>
-          <div><span className={`badge ${ch.fcm ? 't-green' : 't-gray'}`}>Android {ch.fcm ? 'ready' : 'off'}</span> {!ch.fcm && <span className="muted">Add <code>FCM_SERVICE_ACCOUNT</code> (Firebase service-account JSON) in Vercel.</span>}</div>
+          <div><span className={`badge ${ch.apns ? 't-green' : 't-gray'}`}>iPhone {ch.apns ? 'ready' : 'off'}</span> {!ch.apns && <span className="muted">Add the APNs key in Settings → Integrations.</span>}</div>
+          <div><span className={`badge ${ch.fcm ? 't-green' : 't-gray'}`}>Android {ch.fcm ? 'ready' : 'off'}</span> {!ch.fcm && <span className="muted">Add the Firebase service account in Settings → Integrations.</span>}</div>
           <div className="tiny muted">The Alert log shows each phone notification sent and any error.</div>
         </div>
       </div>
@@ -157,6 +166,8 @@ function UserDialog({ user, all, roles, onClose, onSaved }: { user: PublicUser |
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const approvers = all.filter((u) => u.active && u.permissions.includes('claim.approve') && u.id !== user?.id);
+  const [depts, setDepts] = useState<{ id: string; name: string; active: boolean }[]>([]);
+  useEffect(() => { api<{ departments: { id: string; name: string; active: boolean }[] }>('lists/departments?all=1').then((r) => setDepts(r.departments)).catch(() => {}); }, []);
   const picked = roles.find((r) => r.key === f.role);
   const save = async () => {
     setBusy(true); setErr('');
@@ -174,7 +185,13 @@ function UserDialog({ user, all, roles, onClose, onSaved }: { user: PublicUser |
           <label className="field">Full name<input className="input" value={f.name} onChange={(e) => set({ name: e.target.value })} autoFocus /></label>
           <label className="field">Username (sign-in)<input className="input" value={f.username} onChange={(e) => set({ username: e.target.value.toLowerCase().replace(/\s/g, '') })} autoCapitalize="none" /></label>
           <label className="field">Email<input className="input" type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} /></label>
-          <label className="field">Department<input className="input" value={f.department} onChange={(e) => set({ department: e.target.value })} /></label>
+          <label className="field">Department
+            <select className="input" value={f.department} onChange={(e) => set({ department: e.target.value })}>
+              <option value="">—</option>
+              {depts.filter((d) => d.active || d.name === f.department).map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
+              {f.department && !depts.some((d) => d.name === f.department) && <option value={f.department}>{f.department}</option>}
+            </select>
+          </label>
           <label className="field">Role
             <select className="input" value={f.role} onChange={(e) => set({ role: e.target.value as Role })}>
               {roles.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}

@@ -1,11 +1,13 @@
-/* Expense claims: drafts, submit → approve (one or two levels) / reject → pay (petty cash, bank or cash). */
+/* Expense claims: drafts, submit → approve (one or more levels, see approvals.ts) / reject → pay (any payment method). */
 import { after } from 'next/server';
 import { one, q, tx, type Db } from './db';
 import { HttpError, can, need } from './http';
 import { appUrl, notify, RECIPIENT_COLS, toRecipient, type Recipient } from './notify';
 import { getSettings, todayIn } from './settings';
 import { fundBalance, lowBalanceAlert } from './petty';
-import type { Claim, ClaimItem, PayMethod, PublicUser } from './types';
+import { buildStages, stageColumns, stagePeople, type Stage } from './approvals';
+import { nextClaimNo, payMethod } from './lists';
+import type { Claim, ClaimItem, PublicUser } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -13,13 +15,15 @@ const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
 
 export const CLAIM_SELECT = `
   SELECT c.*, u.name AS user_name, u.department, a.name AS approver_name, d.name AS decided_by_name, p.name AS paid_by_name,
-         l1.name AS level1_by_name, f.name AS fund_name,
+         l1.name AS level1_by_name, f.name AS fund_name, ar.name AS approver_role_name, pm.name AS pay_method_name,
+         (SELECT COALESCE(array_agg(ca.user_id), '{}') FROM claim_approvals ca WHERE ca.claim_id = c.id) AS approved_by,
          (SELECT count(*) FROM claim_items i WHERE i.claim_id = c.id) AS item_count,
          (SELECT count(*) FROM attachments t WHERE t.claim_id = c.id) AS attachment_count
     FROM claims c JOIN users u ON u.id = c.user_id
     LEFT JOIN users a ON a.id = c.approver_id LEFT JOIN users d ON d.id = c.decided_by
     LEFT JOIN users p ON p.id = c.paid_by LEFT JOIN users l1 ON l1.id = c.level1_by
-    LEFT JOIN petty_funds f ON f.id = c.fund_id`;
+    LEFT JOIN petty_funds f ON f.id = c.fund_id LEFT JOIN roles ar ON ar.key = c.approver_role
+    LEFT JOIN payment_methods pm ON pm.key = c.pay_method`;
 
 export function rowToClaim(r: Row): Claim {
   return {
@@ -28,6 +32,8 @@ export function rowToClaim(r: Row): Claim {
     submittedAt: iso(r.submitted_at), decidedAt: iso(r.decided_at), decidedByName: r.decided_by_name || '', decisionNote: r.decision_note,
     paidAt: iso(r.paid_at), paidByName: r.paid_by_name || '', payMethod: r.pay_method, payRef: r.pay_ref, fundId: r.fund_id, fundName: r.fund_name || '',
     level1ByName: r.level1_by_name || '', level1At: iso(r.level1_at), decidedById: r.decided_by, level1ById: r.level1_by,
+    stages: r.stages || [], stage: r.stage ?? 0, approverRole: r.approver_role, approverRoleName: r.approver_role_name || '',
+    approvedBy: r.approved_by || [], payMethodName: r.pay_method_name || r.pay_method || '',
     createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!, itemCount: r.item_count, attachmentCount: r.attachment_count,
   };
 }
@@ -37,19 +43,21 @@ export function rowToClaim(r: Row): Claim {
 export const canView = (u: PublicUser, c: Claim) => c.userId === u.id || (c.status !== 'draft' && seesClaim(u, c));
 const seesClaim = (u: PublicUser, c: Claim) =>
   can(u, 'claim.view_all') || can(u, 'claim.approve_any') || c.userId === u.id || c.approverId === u.id || c.decidedById === u.id || c.level1ById === u.id ||
-  (can(u, 'claim.pay') && (c.status === 'approved' || c.status === 'paid')) ||
-  (can(u, 'claim.approve_final') && c.status === 'submitted' && c.approverId === null);
+  c.approvedBy.includes(u.id) || (c.status === 'submitted' && waitingFor(u, c)) ||
+  (can(u, 'claim.pay') && (c.status === 'approved' || c.status === 'paid'));
+/** The current level is this person's: named on it, has its role, or (no one named) is in the approval team. */
+const waitingFor = (u: PublicUser, c: Claim) =>
+  c.approverId === u.id || (!!c.approverRole && c.approverRole === u.role) || (c.approverId === null && !c.approverRole && can(u, 'claim.approve_final'));
 export const canEdit = (u: PublicUser, c: Claim) => c.userId === u.id && (c.status === 'draft' || c.status === 'rejected');
 export const canApprove = (u: PublicUser, c: Claim) =>
-  c.status === 'submitted' && c.userId !== u.id &&
-  (c.approverId === u.id || (c.approverId === null && can(u, 'claim.approve_final')) || can(u, 'claim.approve_any'));
+  c.status === 'submitted' && c.userId !== u.id && (waitingFor(u, c) || can(u, 'claim.approve_any'));
 export const canPay = (u: PublicUser, c: Claim) => c.status === 'approved' && can(u, 'claim.pay');
 
 export function actionsFor(u: PublicUser, c: Claim) {
   return {
     edit: canEdit(u, c),
     submit: canEdit(u, c),
-    withdraw: c.userId === u.id && c.status === 'submitted' && !c.level1At,
+    withdraw: c.userId === u.id && c.status === 'submitted' && c.stage === 0 && !c.level1At,
     cancel: c.userId === u.id && ['draft', 'submitted', 'rejected'].includes(c.status),
     delete: c.userId === u.id && c.status === 'draft',
     approve: canApprove(u, c),
@@ -68,11 +76,13 @@ export async function getClaim(id: string, db?: Db): Promise<Claim> {
 export async function getClaimFull(id: string, user: PublicUser) {
   const c = await getClaim(id);
   if (!canView(user, c)) throw new HttpError(403, 'forbidden', 'You cannot open this claim.');
-  const [items, atts, events] = await Promise.all([
+  const [items, atts, events, approvals] = await Promise.all([
     q<Row>(`SELECT i.*, cat.name AS category_name FROM claim_items i LEFT JOIN categories cat ON cat.id = i.category_id WHERE i.claim_id = $1 ORDER BY i.sort, i.expense_date`, [id]),
     q<Row>('SELECT id, filename, mime, size, created_at FROM attachments WHERE claim_id = $1 ORDER BY created_at', [id]),
     q<Row>('SELECT * FROM claim_events WHERE claim_id = $1 ORDER BY at, id', [id]),
+    q<Row>('SELECT * FROM claim_approvals WHERE claim_id = $1 ORDER BY stage, at', [id]),
   ]);
+  c.approvals = approvals.map((a) => ({ stage: a.stage, label: a.label, userName: a.user_name, note: a.note, at: iso(a.at)! }));
   c.items = items.map((i) => ({ id: i.id, expenseDate: i.expense_date, categoryId: i.category_id, categoryName: i.category_name || '', description: i.description, amount: i.amount }));
   c.attachments = atts.map((a) => ({ id: a.id, filename: a.filename, mime: a.mime, size: a.size, createdAt: iso(a.created_at)! }));
   c.events = events.map((e) => ({ id: e.id, userName: e.user_name, action: e.action, note: e.note, at: iso(e.at)! }));
@@ -86,13 +96,19 @@ export async function listClaims(user: PublicUser, f: ListFilter) {
   const v = (x: unknown) => { p.push(x); return `$${p.length}`; };
   if (f.scope === 'mine') where.push(`c.user_id = ${v(user.id)}`);
   else if (f.scope === 'approvals') {
-    const me = v(user.id);
-    const mine = can(user, 'claim.approve_any') ? 'TRUE' : `c.approver_id = ${me}${can(user, 'claim.approve_final') ? ' OR c.approver_id IS NULL' : ''}`;
+    const me = v(user.id), role = v(user.role);
+    const mine = can(user, 'claim.approve_any') ? 'TRUE'
+      : `c.approver_id = ${me} OR c.approver_role = ${role}${can(user, 'claim.approve_final') ? ' OR (c.approver_id IS NULL AND c.approver_role IS NULL)' : ''}`;
     where.push(`c.status = 'submitted' AND c.user_id <> ${me} AND (${mine})`);
   } else if (!can(user, 'claim.view_all') && !can(user, 'claim.approve_any')) {
     // Same rule as canView.
-    const me = v(user.id);
-    const extra = [can(user, 'claim.pay') ? `c.status IN ('approved','paid')` : '', can(user, 'claim.approve_final') ? `(c.status = 'submitted' AND c.approver_id IS NULL)` : ''].filter(Boolean);
+    const me = v(user.id), role = v(user.role);
+    const extra = [
+      `(c.status = 'submitted' AND c.approver_role = ${role})`,
+      `EXISTS (SELECT 1 FROM claim_approvals ca WHERE ca.claim_id = c.id AND ca.user_id = ${me})`,
+      can(user, 'claim.pay') ? `c.status IN ('approved','paid')` : '',
+      can(user, 'claim.approve_final') ? `(c.status = 'submitted' AND c.approver_id IS NULL AND c.approver_role IS NULL)` : '',
+    ].filter(Boolean);
     where.push(`(c.user_id = ${me} OR c.approver_id = ${me} OR c.decided_by = ${me} OR c.level1_by = ${me}${extra.map((x) => ' OR ' + x).join('')})`);
   }
   // Other people's drafts stay private.
@@ -134,10 +150,10 @@ export async function createClaim(user: PublicUser, b: ClaimIn) {
   need(user, 'claim.create', 'Your role cannot create claims.');
   return tx(async (db) => {
     await checkApprover(db, user, b.approverId);
-    const year = new Date().getFullYear();
-    const r = await one<Row>(`INSERT INTO claims (claim_no, user_id, title, notes, approver_id)
-                              VALUES ('EC-' || $1 || '-' || lpad(nextval('claim_seq')::text, 5, '0'), $2, $3, $4, $5) RETURNING id`,
-      [year, user.id, b.title.trim(), b.notes.trim(), b.approverId], db);
+    // Several people may submit at once; claim numbers are taken one at a time.
+    await db.query('SELECT pg_advisory_xact_lock(825002)');
+    const r = await one<Row>(`INSERT INTO claims (claim_no, user_id, title, notes, approver_id) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [await nextClaimNo(db), user.id, b.title.trim(), b.notes.trim(), b.approverId], db);
     await writeItems(db, r!.id, b.items);
     await addEvent(db, r!.id, user, 'Created');
     return r!.id as string;
@@ -169,63 +185,72 @@ const money = async (n: number) => {
   const s = await getSettings();
   return `${s.currency} ${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 };
-const link = (c: Claim) => `${appUrl()}/claims/${c.id}`;
+const link = async (c: Claim) => `${await appUrl()}/claims/${c.id}`;
+
+/** Alert the people of a level that a claim is waiting for them. */
+async function alertStage(c: Claim, stage: Stage, n: number, of: number, prevName?: string) {
+  await notify(await recipients(await stagePeople(stage, c.userId)), {
+    title: of > 1 ? `Approval needed (level ${n} of ${of}): ${c.claimNo}` : `Approval needed: ${c.claimNo}`,
+    lines: [['From', c.userName], ['Claim', c.title], ['Amount', await money(c.total)], ['Items', String(c.itemCount)], ...(prevName ? [['Approved so far by', prevName] as [string, string]] : [])],
+    link: await link(c), linkLabel: 'Review claim',
+  }, { group: n === 1 });
+}
 
 export async function submitClaim(user: PublicUser, id: string) {
   const c = await tx(async (db) => {
     const c = await getClaim(id, db);
     if (!canEdit(user, c)) throw new HttpError(409, 'locked', 'This claim cannot be submitted now.');
     if (!c.itemCount || c.total <= 0) throw new HttpError(400, 'no_items', 'Add at least one expense item first.');
-    // No approver picked = the admin/finance team approves. After a final-level rejection, it goes back to the first approver.
-    const picked = c.approverId ?? c.level1ById;
-    const approver = picked === user.id ? null : picked;
-    await q(`UPDATE claims SET status = 'submitted', submitted_at = now(), approver_id = $2, decided_at = NULL, decided_by = NULL, decision_note = '',
-               level1_by = NULL, level1_at = NULL, updated_at = now() WHERE id = $1`, [id, approver], db);
-    await addEvent(db, id, user, c.status === 'rejected' ? 'Resubmitted' : 'Submitted');
+    // The levels are fixed now. No approver picked = the approval team; after a rejection it goes back to the first level.
+    const first = c.approverId ?? c.stages[0]?.userId ?? c.level1ById;
+    const stages = await buildStages(db, user.id, first && first !== user.id ? first : null, c.total);
+    const col = stageColumns(stages[0]);
+    await q(`UPDATE claims SET status = 'submitted', submitted_at = now(), stages = $2, stage = 0, approver_id = $3, approver_role = $4,
+               decided_at = NULL, decided_by = NULL, decision_note = '', level1_by = NULL, level1_at = NULL, updated_at = now() WHERE id = $1`,
+      [id, JSON.stringify(stages), col.approverId, col.approverRole], db);
+    await q('DELETE FROM claim_approvals WHERE claim_id = $1', [id], db);
+    await addEvent(db, id, user, c.status === 'rejected' ? 'Resubmitted' : 'Submitted',
+      stages.length > 1 ? `Approval route: ${stages.map((x) => x.label).join(' → ')}` : '');
     return getClaim(id, db);
   });
-  after(async () => {
-    const to = c.approverId ? [c.approverId] : await holders('claim.approve_final');
-    await notify(await recipients(to), {
-      title: `Approval needed: ${c.claimNo}`,
-      lines: [['From', c.userName], ['Claim', c.title], ['Amount', await money(c.total)], ['Items', String(c.itemCount)]],
-      link: link(c), linkLabel: 'Review claim',
-    }, { group: true });
-  });
+  after(() => alertStage(c, c.stages[0], 1, c.stages.length));
   return c;
 }
 
 export async function approveClaim(user: PublicUser, id: string, note: string) {
-  const s = await getSettings();
   const out = await tx(async (db) => {
     await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
     const c = await getClaim(id, db);
     if (!canApprove(user, c)) throw new HttpError(409, 'cannot_approve', 'You cannot approve this claim.');
-    const needsFinal = s.highValueThreshold > 0 && c.total >= s.highValueThreshold && !c.level1At && !can(user, 'claim.approve_final');
-    if (needsFinal) {
-      await q(`UPDATE claims SET level1_by = $2, level1_at = now(), approver_id = NULL, updated_at = now() WHERE id = $1`, [id, user.id], db);
-      await addEvent(db, id, user, 'Approved (level 1) — sent for final approval', note);
+    // Claims submitted before levels existed have no stages: one approval finishes them.
+    const stages = c.stages.length ? c.stages : [{ kind: 'team', label: 'Approver' } as Stage];
+    const here = stages[c.stage] ?? stages[stages.length - 1];
+    await q('INSERT INTO claim_approvals (claim_id, stage, label, user_id, user_name, note) VALUES ($1,$2,$3,$4,$5,$6)', [id, c.stage, here.label, user.id, user.name, note], db);
+    const next = stages[c.stage + 1];
+    if (next) {
+      const col = stageColumns(next);
+      await q(`UPDATE claims SET stage = stage + 1, approver_id = $2, approver_role = $3, updated_at = now() WHERE id = $1`, [id, col.approverId, col.approverRole], db);
+      await addEvent(db, id, user, `Approved (level ${c.stage + 1} of ${stages.length}) — sent to ${next.label}`, note);
     } else {
       await q(`UPDATE claims SET status = 'approved', decided_at = now(), decided_by = $2, decision_note = $3, updated_at = now() WHERE id = $1`, [id, user.id, note], db);
-      await addEvent(db, id, user, 'Approved', note);
+      await addEvent(db, id, user, stages.length > 1 ? `Approved (final, level ${stages.length})` : 'Approved', note);
     }
-    return { claim: await getClaim(id, db), needsFinal };
+    return { claim: await getClaim(id, db), next };
   });
   const c = out.claim;
   after(async () => {
     const amount = await money(c.total);
-    if (out.needsFinal) {
-      await notify(await recipients(await holders('claim.approve_final')), {
-        title: `Final approval needed: ${c.claimNo}`,
-        lines: [['From', c.userName], ['Claim', c.title], ['Amount', amount], ['Level 1 by', user.name]], link: link(c), linkLabel: 'Review claim',
+    if (out.next) {
+      await alertStage(c, out.next, c.stage + 1, c.stages.length, user.name);
+      await notify(await recipients([c.userId]), {
+        title: `${c.claimNo} approved at level ${c.stage} — now with ${out.next.label}`, lines: [['Claim', c.title], ['Amount', amount], ['Approved by', user.name]], link: await link(c),
       });
-      await notify(await recipients([c.userId]), { title: `${c.claimNo} passed first approval`, lines: [['Claim', c.title], ['Amount', amount], ['By', user.name]], link: link(c) });
     } else {
       await notify(await recipients([c.userId]), {
-        title: `Approved: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', amount], ['Approved by', user.name], ...(note ? [['Note', note] as [string, string]] : [])], link: link(c),
+        title: `Approved: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', amount], ['Approved by', user.name], ...(note ? [['Note', note] as [string, string]] : [])], link: await link(c),
       });
       await notify(await recipients((await holders('claim.pay')).filter((id) => id !== user.id)), {
-        title: `Ready to pay: ${c.claimNo}`, lines: [['To', c.userName], ['Claim', c.title], ['Amount', amount]], link: link(c), linkLabel: 'Pay claim',
+        title: `Ready to pay: ${c.claimNo}`, lines: [['To', c.userName], ['Claim', c.title], ['Amount', amount]], link: await link(c), linkLabel: 'Pay claim',
       }, { group: true, finance: true });
     }
   });
@@ -243,19 +268,22 @@ export async function rejectClaim(user: PublicUser, id: string, note: string) {
     return getClaim(id, db);
   });
   after(async () => notify(await recipients([c.userId]), {
-    title: `Rejected: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', await money(c.total)], ['By', user.name], ['Reason', note.trim()]], link: link(c), linkLabel: 'Edit and resubmit',
+    title: `Rejected: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', await money(c.total)], ['By', user.name], ['Reason', note.trim()]], link: await link(c), linkLabel: 'Edit and resubmit',
   }));
   return c;
 }
 
-export interface PayIn { method: PayMethod; fundId: string | null; ref: string; date: string }
+export interface PayIn { method: string; fundId: string | null; ref: string; date: string }
 export async function payClaim(user: PublicUser, id: string, b: PayIn) {
   const out = await tx(async (db) => {
     await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
     const c = await getClaim(id, db);
     if (!canPay(user, c)) throw new HttpError(409, 'cannot_pay', 'Only approved claims can be paid.');
+    const m = await payMethod(b.method, db);
+    if (!m || !m.active) throw new HttpError(400, 'bad_method', 'Choose a payment method.');
+    const petty = m.kind === 'petty_cash';
     let after: number | null = null;
-    if (b.method === 'petty_cash') {
+    if (petty) {
       if (!b.fundId) throw new HttpError(400, 'fund_required', 'Choose the petty cash fund.');
       const f = await one<Row>('SELECT * FROM petty_funds WHERE id = $1 FOR UPDATE', [b.fundId], db);
       if (!f || !f.active) throw new HttpError(400, 'bad_fund', 'That petty cash fund is not available.');
@@ -266,14 +294,14 @@ export async function payClaim(user: PublicUser, id: string, b: PayIn) {
       after = bal - c.total;
     }
     await q(`UPDATE claims SET status = 'paid', paid_at = $2::date + (now() - date_trunc('day', now())), paid_by = $3, pay_method = $4, pay_ref = $5, fund_id = $6, updated_at = now() WHERE id = $1`,
-      [id, b.date, user.id, b.method, b.ref.trim(), b.method === 'petty_cash' ? b.fundId : null], db);
-    await addEvent(db, id, user, `Paid by ${b.method === 'petty_cash' ? 'petty cash' : b.method}`, b.ref.trim());
+      [id, b.date, user.id, m.key, b.ref.trim(), petty ? b.fundId : null], db);
+    await addEvent(db, id, user, `Paid by ${m.name}`, b.ref.trim());
     return { claim: await getClaim(id, db), balanceAfter: after };
   });
   const c = out.claim;
   after(async () => {
     await notify(await recipients([c.userId]), {
-      title: `Paid: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', await money(c.total)], ['Method', c.payMethod === 'petty_cash' ? `Petty cash (${c.fundName})` : c.payMethod === 'bank' ? 'Bank transfer' : 'Cash'], ...(c.payRef ? [['Reference', c.payRef] as [string, string]] : [])], link: link(c),
+      title: `Paid: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', await money(c.total)], ['Method', c.fundName ? `${c.payMethodName} (${c.fundName})` : c.payMethodName], ...(c.payRef ? [['Reference', c.payRef] as [string, string]] : [])], link: await link(c),
     });
     if (c.fundId && out.balanceAfter !== null) await lowBalanceAlert(c.fundId, out.balanceAfter);
   });
@@ -286,7 +314,7 @@ export async function unpayClaim(user: PublicUser, id: string, note: string) {
     await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
     const c = await getClaim(id, db);
     if (c.status !== 'paid' || !can(user, 'claim.pay')) throw new HttpError(409, 'cannot_unpay', 'This payment cannot be undone.');
-    if (c.payMethod === 'petty_cash' && c.fundId) {
+    if (c.fundId) {
       await q(`INSERT INTO petty_txns (fund_id, kind, amount, claim_id, txn_date, note, created_by, created_by_name) VALUES ($1,'reversal',$2,$3,$4,$5,$6,$7)`,
         [c.fundId, c.total, id, todayIn((await getSettings(db)).timezone), `Reversed ${c.claimNo}${note ? ' · ' + note : ''}`, user.id, user.name], db);
     }
