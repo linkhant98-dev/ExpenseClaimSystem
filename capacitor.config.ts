@@ -15,6 +15,10 @@ const config: CapacitorConfig = {
   },
   ios: { contentInset: 'never', limitsNavigationsToAppBoundDomains: false },
   android: { allowMixedContent: false },
+  plugins: {
+    // Show notifications as banners with sound even while the app is open.
+    PushNotifications: { presentationOptions: ['badge', 'sound', 'alert'] },
+  },
 };
 
 export default config;

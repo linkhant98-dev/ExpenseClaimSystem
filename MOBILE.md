@@ -54,12 +54,59 @@ Run it on an emulator or phone. Then use **Build → Generate Signed App Bundle*
 
 The camera permission is already in `android/app/src/main/AndroidManifest.xml`.
 
+## Push notifications
+
+The server sends every alert (approval needed, approved, rejected, paid, petty cash low) to the phone as well. Each person can turn this off in **Profile**. **Settings → Phone notifications** shows whether iPhone and Android are set up.
+
+**iPhone (APNs)**
+1. In Apple Developer, go to **Certificates, IDs & Profiles → Keys → +**, tick **Apple Push Notifications service (APNs)**, then download the `.p8` file. You can only download it once.
+2. In Vercel, add these environment variables, then redeploy:
+   * `APNS_KEY`: the whole contents of the `.p8` file
+   * `APNS_KEY_ID`: the key's 10-character ID
+   * `APNS_TEAM_ID`: your Team ID (shown in Membership)
+   * `APNS_BUNDLE_ID`: the app's bundle ID, e.g. `com.sunfix.expenseclaims`
+3. The `mobile-IOS` project already has the Push Notifications capability (`App.entitlements`).
+
+**Android (Firebase Cloud Messaging)**
+1. In console.firebase.google.com, create a project, then **Add app → Android** with the same application ID.
+2. Download `google-services.json` and put it in `android/app/`. The Gradle build picks it up automatically.
+3. Go to **Project settings → Service accounts → Generate new private key**. Paste the JSON, on one line, into the Vercel variable `FCM_SERVICE_ACCOUNT`, then redeploy.
+
+## Store review checklist
+
+Already in the apps:
+
+| Requirement | Where |
+|---|---|
+| Sunfix splash screen and icon, with no alpha channel on iOS | `npm run icons:native` |
+| Privacy manifest (iOS) | `ios/App/App/PrivacyInfo.xcprivacy` |
+| Camera, photo library and Face ID permission messages | `ios/App/App/Info.plist` |
+| Camera, notification and biometric permissions | `android/app/src/main/AndroidManifest.xml` |
+| iPhone only (no iPad screenshots needed) | Xcode target, `TARGETED_DEVICE_FAMILY = 1` |
+| Export compliance (standard HTTPS only) | `ITSAppUsesNonExemptEncryption = NO` in Info.plist |
+| Native features: push notifications, Face ID / fingerprint app lock, camera receipts, share sheet | Profile and claim screens |
+| In-app account deletion | Profile → Delete my account |
+| Privacy policy, support and account-deletion pages | `/privacy`, `/support`, `/account-deletion` on your live site |
+
+You enter these in **App Store Connect** or **Play Console**:
+* **Privacy policy URL**: `https://<your-site>/privacy`. **Support URL**: `https://<your-site>/support`. Google Play also asks for a **delete-account URL**: `https://<your-site>/account-deletion`.
+* **Demo accounts for the reviewer** on the live site (an employee and an approver, with a few claims), with the usernames and passwords in the review notes. Set **Settings → General → Support email** first.
+* **Review notes**: "Internal expense-claim app for Sunfix staff. Native features: receipt camera, push notifications for approvals, Face ID / fingerprint lock, share sheet for Excel/ZIP exports."
+* **App Privacy / Data safety answers**:
+  * Collected: name, email, user ID, photos (receipts), other financial info (expense amounts), device ID (push token).
+  * Used for: app functionality only.
+  * Not used for tracking or advertising.
+  * Encrypted in transit.
+  * Users can request deletion.
+* **Screenshots**: iPhone 6.9″. For Android, phone screenshots plus a 1024×500 feature graphic.
+* **Age rating** 4+ / Everyone. **Category**: Business (or Finance).
+
 ## Icons
 
 `assets/icon.png` is the 1024px source. After changing the drawing in `scripts/icon-draw.mjs`:
 
 ```bash
-npm run icons:native       # writes the iOS and Android launcher icons
+npm run icons:native       # writes the iOS and Android launcher icons and splash screens
 ```
 
 ## Keeping branches up to date

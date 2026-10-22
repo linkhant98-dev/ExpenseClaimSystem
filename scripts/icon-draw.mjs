@@ -5,26 +5,27 @@ const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k =
 const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
 
+/** Draws `inside(u, v)` (0..1 coordinates → [r,g,b] or null for transparent) into a PNG.
+ *  opts: rgb (no alpha channel), height (default square), samples (supersampling per axis, default 4). */
 export function png(size, inside, opts = {}) {
-  const ch = opts.rgb ? 3 : 4;
-  const raw = Buffer.alloc(size * (size * ch + 1));
-  const S = 4; // supersampling
-  for (let y = 0; y < size; y++) {
-    raw[y * (size * ch + 1)] = 0;
-    for (let x = 0; x < size; x++) {
+  const W = size, H = opts.height ?? size, ch = opts.rgb ? 3 : 4, S = opts.samples ?? 4;
+  const raw = Buffer.alloc(H * (W * ch + 1));
+  for (let y = 0; y < H; y++) {
+    raw[y * (W * ch + 1)] = 0;
+    for (let x = 0; x < W; x++) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
-        const px = inside((x + (sx + .5) / S) / size, (y + (sy + .5) / S) / size);
+        const px = inside((x + (sx + .5) / S) / W, (y + (sy + .5) / S) / H);
         if (px) { r += px[0]; g += px[1]; b += px[2]; a += 255; }
       }
-      const n = S * S, o = y * (size * ch + 1) + 1 + x * ch;
+      const n = S * S, o = y * (W * ch + 1) + 1 + x * ch;
       const al = a / n;
       raw[o] = al ? Math.round(r / (a / 255)) : 0; raw[o + 1] = al ? Math.round(g / (a / 255)) : 0; raw[o + 2] = al ? Math.round(b / (a / 255)) : 0;
       if (ch === 4) raw[o + 3] = Math.round(al);
     }
   }
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = ch === 4 ? 6 : 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = ch === 4 ? 6 : 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
