@@ -96,9 +96,10 @@ export async function listClaims(user: PublicUser, f: ListFilter) {
   const v = (x: unknown) => { p.push(x); return `$${p.length}`; };
   if (f.scope === 'mine') where.push(`c.user_id = ${v(user.id)}`);
   else if (f.scope === 'approvals') {
-    const me = v(user.id), role = v(user.role);
+    const me = v(user.id);
+    // Only add the role as a parameter when the query uses it: PostgreSQL rejects parameters it never sees.
     const mine = can(user, 'claim.approve_any') ? 'TRUE'
-      : `c.approver_id = ${me} OR c.approver_role = ${role}${can(user, 'claim.approve_final') ? ' OR (c.approver_id IS NULL AND c.approver_role IS NULL)' : ''}`;
+      : `c.approver_id = ${me} OR c.approver_role = ${v(user.role)}${can(user, 'claim.approve_final') ? ' OR (c.approver_id IS NULL AND c.approver_role IS NULL)' : ''}`;
     where.push(`c.status = 'submitted' AND c.user_id <> ${me} AND (${mine})`);
   } else if (!can(user, 'claim.view_all') && !can(user, 'claim.approve_any')) {
     // Same rule as canView.

@@ -47,10 +47,10 @@ export async function savePayMethod(b: { name: string; refLabel: string; active:
 }
 
 /* ---------- claim numbers ---------- */
-/** The next free claim number. Skips numbers already used (e.g. after the format changed back). */
-export async function nextClaimNo(db: Db) {
+/** The next free claim number (for a date, so demo claims from last year get last year's numbers). Skips numbers already used. */
+export async function nextClaimNo(db: Db, now = new Date()) {
   const fmt = (await getSettings(db)).claimNoFormat || 'EC-{YYYY}-{SEQ5}';
-  const now = new Date(), scope = counterScope(fmt, now);
+  const scope = counterScope(fmt, now);
   for (let tries = 0; tries < 1000; tries++) {
     const r = await one<{ n: number }>(`INSERT INTO claim_counters (scope, n) VALUES ($1, 1) ON CONFLICT (scope) DO UPDATE SET n = claim_counters.n + 1 RETURNING n`, [scope], db);
     const no = formatClaimNo(fmt, now, r!.n);

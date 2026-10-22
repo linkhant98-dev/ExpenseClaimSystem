@@ -1,0 +1,380 @@
+/* Demo data (Settings → Demo data): a realistic company year so every screen has something to show.
+   Everything created here is flagged `demo`, so Reset/Remove deletes exactly this and never real records.
+   Written straight into the database with past dates, so no Telegram/email/phone alerts are sent. */
+import bcrypt from 'bcryptjs';
+import type { PoolClient } from 'pg';
+import { one, q, tx } from './db';
+import { HttpError } from './http';
+import { buildStages, stageColumns, type Stage } from './approvals';
+import { nextClaimNo } from './lists';
+import { getSettings, todayIn } from './settings';
+import type { PublicUser } from './types';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Row = Record<string, any>;
+
+/* ---------- small helpers ---------- */
+/** Same "random" data on every reset (mulberry32). */
+function rng(seed: number) {
+  return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const DAY = 864e5;
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const at = (day: string, hour: number, min = 0) => new Date(`${day}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+06:30`);
+
+/* ---------- the company ---------- */
+const DEPARTMENTS = ['Management', 'Sales', 'Operations', 'Finance', 'IT', 'Marketing', 'HR'];
+interface Person { key: string; username: string; name: string; dept: string; role: string; email: string; manager?: string }
+const PEOPLE: Person[] = [
+  { key: 'khin', username: 'khin', name: 'Daw Khin Myat', dept: 'Management', role: 'director', email: 'khin.myat@demo.sunfix.test' },
+  { key: 'thandar', username: 'thandar', name: 'Thandar Win', dept: 'Finance', role: 'finance', email: 'thandar.win@demo.sunfix.test' },
+  { key: 'nilar', username: 'nilar', name: 'Nilar Aung', dept: 'Finance', role: 'cashier', email: 'nilar.aung@demo.sunfix.test' },
+  { key: 'kyaw', username: 'kyaw', name: 'Kyaw Zin', dept: 'Sales', role: 'approver', email: 'kyaw.zin@demo.sunfix.test', manager: 'khin' },
+  { key: 'hla', username: 'hla', name: 'Hla Myint', dept: 'Operations', role: 'approver', email: 'hla.myint@demo.sunfix.test', manager: 'khin' },
+  { key: 'su', username: 'su', name: 'Su Mon Htet', dept: 'IT', role: 'approver', email: 'su.mon@demo.sunfix.test', manager: 'khin' },
+  { key: 'aye', username: 'aye', name: 'Aye Aye Mon', dept: 'Sales', role: 'employee', email: 'aye.mon@demo.sunfix.test', manager: 'kyaw' },
+  { key: 'min', username: 'min', name: 'Min Thu', dept: 'Sales', role: 'employee', email: 'min.thu@demo.sunfix.test', manager: 'kyaw' },
+  { key: 'phyo', username: 'phyo', name: 'Phyo Wai', dept: 'Sales', role: 'employee', email: 'phyo.wai@demo.sunfix.test', manager: 'kyaw' },
+  { key: 'zaw', username: 'zaw', name: 'Zaw Lin', dept: 'Operations', role: 'employee', email: 'zaw.lin@demo.sunfix.test', manager: 'hla' },
+  { key: 'naing', username: 'naing', name: 'Naing Oo', dept: 'Operations', role: 'employee', email: 'naing.oo@demo.sunfix.test', manager: 'hla' },
+  { key: 'ei', username: 'ei', name: 'Ei Phyu', dept: 'IT', role: 'employee', email: 'ei.phyu@demo.sunfix.test', manager: 'su' },
+  { key: 'may', username: 'may', name: 'May Thet', dept: 'Marketing', role: 'employee', email: 'may.thet@demo.sunfix.test', manager: 'kyaw' },
+  { key: 'yin', username: 'yin', name: 'Yin Yin Nwe', dept: 'HR', role: 'employee', email: 'yin.nwe@demo.sunfix.test', manager: 'khin' },
+];
+export const DEMO_PASSWORD = 'demo123';
+
+/** What each department spends on: [category, description, min, max, merchant]. Amounts in MMK. */
+type Tpl = [string, string, number, number, string];
+const T: Record<string, Tpl[]> = {
+  travel: [
+    ['Travel', 'Flight Yangon – Mandalay return', 180000, 320000, 'Golden Wings Airways'],
+    ['Travel', 'Express bus Yangon – Mandalay', 28000, 60000, 'Shwe Mandalar Express'],
+    ['Travel', 'Flight Yangon – Naypyitaw return', 160000, 280000, 'Golden Wings Airways'],
+    ['Accommodation', 'Hotel, 2 nights', 90000, 260000, 'Hillview Business Hotel'],
+    ['Accommodation', 'Hotel, 1 night', 45000, 130000, 'Riverside Inn'],
+  ],
+  local: [
+    ['Transport / Taxi', 'Taxi to client office', 4000, 18000, 'City Taxi Service'],
+    ['Transport / Taxi', 'Ride-hailing, client visits (several trips)', 15000, 48000, 'RideNow'],
+    ['Transport / Taxi', 'Parking fees', 2000, 8000, 'Downtown Parking'],
+  ],
+  meals: [
+    ['Meals', 'Lunch with client', 25000, 120000, 'Royal Garden Restaurant'],
+    ['Meals', 'Working dinner, project team', 60000, 180000, 'Teak House Kitchen'],
+    ['Meals', 'Meals during business trip', 15000, 60000, 'Various'],
+    ['Client Entertainment', 'Dinner for distributor meeting', 150000, 480000, 'Lotus Palace'],
+  ],
+  ops: [
+    ['Fuel', 'Diesel for delivery van', 60000, 190000, 'Shwe Fuel Station'],
+    ['Fuel', 'Generator diesel, warehouse', 90000, 260000, 'Shwe Fuel Station'],
+    ['Repairs & Maintenance', 'Van service and brake pads', 120000, 420000, 'Myanmar Auto Care'],
+    ['Repairs & Maintenance', 'Warehouse roof leak repair', 250000, 900000, 'Build Right Contractors'],
+    ['Office Supplies', 'Packing tape and cartons', 20000, 85000, 'Paper Plus Stationery'],
+  ],
+  it: [
+    ['Phone & Internet', 'Mobile data top-up', 10000, 40000, 'Telecom Shop'],
+    ['Phone & Internet', 'Office internet, extra bandwidth', 60000, 150000, 'FiberNet'],
+    ['Office Supplies', 'Keyboard and mouse', 35000, 90000, 'Tech Corner'],
+    ['Office Supplies', 'Network switch', 180000, 420000, 'Tech Corner'],
+    ['Training', 'Online cloud certification course', 150000, 450000, 'LearnPro Academy'],
+  ],
+  office: [
+    ['Office Supplies', 'A4 paper and printer toner', 45000, 180000, 'Paper Plus Stationery'],
+    ['Office Supplies', 'Stationery for the office', 12000, 60000, 'Paper Plus Stationery'],
+    ['Others', 'Courier, documents to Mandalay', 8000, 25000, 'Express Courier'],
+  ],
+  marketing: [
+    ['Client Entertainment', 'Trade fair booth snacks and drinks', 80000, 250000, 'Event Catering Co.'],
+    ['Office Supplies', 'Brochure printing', 150000, 520000, 'PrintHouse'],
+    ['Travel', 'Trade fair travel', 120000, 300000, 'Golden Wings Airways'],
+  ],
+  hr: [
+    ['Training', 'Staff first-aid training', 200000, 500000, 'SafeWork Training Centre'],
+    ['Meals', 'New staff welcome lunch', 60000, 160000, 'Royal Garden Restaurant'],
+    ['Others', 'Recruitment ad, job portal', 50000, 150000, 'JobLink'],
+  ],
+};
+const MIX: Record<string, string[]> = {
+  Sales: ['local', 'local', 'meals', 'meals', 'travel'],
+  Operations: ['ops', 'ops', 'local', 'office'],
+  IT: ['it', 'it', 'office'],
+  Marketing: ['marketing', 'meals', 'local'],
+  HR: ['hr', 'office', 'meals'],
+  Finance: ['office', 'local'],
+  Management: ['travel', 'meals', 'local'],
+};
+const TITLE: Record<string, string[]> = {
+  local: ['Client visits', 'Yangon client meetings', 'Transport, customer calls'],
+  meals: ['Client meals', 'Business meals', 'Distributor meeting'],
+  travel: ['Mandalay sales trip', 'Naypyitaw business trip', 'Upcountry customer visit'],
+  ops: ['Fleet and warehouse costs', 'Delivery van running costs', 'Warehouse maintenance'],
+  it: ['IT costs', 'Network and devices', 'Connectivity and training'],
+  office: ['Office supplies', 'Office running costs'],
+  marketing: ['Trade fair', 'Marketing materials', 'Campaign costs'],
+  hr: ['Staff training', 'Recruitment and onboarding'],
+};
+/** Larger recent claims; waitLevel = the level (0-based) the claim is waiting at. */
+const BIG: { who: string; daysAgo: number; title: string; merchant: string; status: 'submitted' | 'approved' | 'paid'; waitLevel?: number; items: [string, string, number][] }[] = [
+  { who: 'su', daysAgo: 6, title: 'Laptops for support team', merchant: 'Tech Corner', status: 'submitted', waitLevel: 2, items: [['Office Supplies', '3 laptops for the support team', 7350000]] },
+  { who: 'may', daysAgo: 4, title: 'Trade fair stand – November', merchant: 'Event Catering Co.', status: 'submitted', waitLevel: 1, items: [['Client Entertainment', 'Stand catering, 3 days', 420000], ['Office Supplies', 'Banners and brochures', 680000], ['Travel', 'Team travel to venue', 240000]] },
+  { who: 'naing', daysAgo: 3, title: 'Generator service', merchant: 'Myanmar Auto Care', status: 'submitted', waitLevel: 1, items: [['Repairs & Maintenance', 'Generator full service and parts', 1150000]] },
+  { who: 'aye', daysAgo: 2, title: 'Mandalay distributor tour', merchant: 'Golden Wings Airways', status: 'submitted', waitLevel: 0, items: [['Travel', 'Flight Yangon – Mandalay return', 265000], ['Accommodation', 'Hotel, 3 nights', 315000], ['Meals', 'Distributor dinner', 185000]] },
+  { who: 'zaw', daysAgo: 40, title: 'Forklift repair', merchant: 'Heavy Equipment Services', status: 'paid', items: [['Repairs & Maintenance', 'Forklift engine overhaul', 2650000]] },
+  { who: 'hla', daysAgo: 12, title: 'Warehouse racking', merchant: 'Build Right Contractors', status: 'approved', items: [['Repairs & Maintenance', 'Extra racking, Mandalay warehouse', 1480000]] },
+];
+const REJECT = ['Please attach the hotel invoice, not the booking screenshot.', 'Receipt is not readable — please upload a clearer photo.',
+  'Client name missing in the description.', 'This is over the meal limit; please split personal items.', 'Duplicate of an earlier claim.'];
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/* ---------- receipt PDF (tiny, valid PDF written by hand) ---------- */
+function receiptPdf(merchant: string, no: string, day: string, lines: [string, number][], currency: string) {
+  const esc = (s: string) => s.replace(/[\\()]/g, (c) => `\\${c}`).replace(/[^\x20-\x7e]/g, '-');
+  const total = lines.reduce((s, l) => s + l[1], 0);
+  const fmt = (n: number) => n.toLocaleString('en-US');
+  const ops: string[] = ['BT', '/F2 13 Tf', '18 310 Td', `(${esc(merchant)}) Tj`, '/F1 8 Tf', '0 -14 Td', `(Receipt ${esc(no)}   ${esc(day)}) Tj`, '0 -10 Td', '(--------------------------------------------------) Tj'];
+  for (const [d, a] of lines) ops.push('0 -14 Td', `(${esc(d.slice(0, 34))}) Tj`, '140 0 Td', `(${esc(fmt(a))}) Tj`, '-140 0 Td');
+  ops.push('0 -12 Td', '(--------------------------------------------------) Tj', '/F2 10 Tf', '0 -16 Td', `(TOTAL ${esc(currency)}) Tj`, '140 0 Td', `(${esc(fmt(total))}) Tj`,
+    '-140 -22 Td', '/F1 7 Tf', '(Thank you. Demo receipt - not a real document.) Tj', 'ET');
+  const stream = ops.join('\n');
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 226 340] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>',
+    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`,
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objs.forEach((o, i) => { offsets.push(Buffer.byteLength(out)); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = Buffer.byteLength(out);
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
+/* ---------- status / counts ---------- */
+export async function demoStatus() {
+  const r = await one<Row>(`SELECT (SELECT count(*) FROM users WHERE demo)::int AS people,
+      (SELECT count(*) FROM claims c JOIN users u ON u.id = c.user_id WHERE u.demo)::int AS claims,
+      (SELECT count(*) FROM petty_funds WHERE demo)::int AS funds,
+      (SELECT count(*) FROM claims c JOIN users u ON u.id = c.user_id WHERE NOT u.demo)::int AS real_claims,
+      (SELECT count(*) FROM users WHERE NOT demo AND active)::int AS real_people`);
+  return { loaded: r!.people > 0, people: r!.people, claims: r!.claims, funds: r!.funds, realClaims: r!.real_claims, realPeople: r!.real_people, password: DEMO_PASSWORD };
+}
+
+/** Deletes everything flagged demo (and the claims of demo people). Real records are kept. */
+async function removeDemo(db: PoolClient) {
+  await q(`DELETE FROM claims WHERE user_id IN (SELECT id FROM users WHERE demo)`, [], db);
+  await q(`DELETE FROM petty_funds WHERE demo`, [], db);
+  await q(`DELETE FROM approval_rules WHERE demo`, [], db);
+  await q(`DELETE FROM users WHERE demo`, [], db);
+  await q(`DELETE FROM roles WHERE demo AND NOT EXISTS (SELECT 1 FROM users u WHERE u.role = roles.key)`, [], db);
+  await q(`DELETE FROM payment_methods WHERE demo AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.pay_method = payment_methods.key)`, [], db);
+  await q(`DELETE FROM departments WHERE demo AND NOT EXISTS (SELECT 1 FROM users u WHERE u.department = departments.name)`, [], db);
+  await q(`UPDATE categories SET yearly_budget = NULL, demo_budget = false WHERE demo_budget`, [], db);
+}
+
+/* ---------- load ---------- */
+async function loadDemo(db: PoolClient) {
+  const s = await getSettings(db);
+  const R = rng(20261022);
+  const pick = <X,>(a: X[]) => a[Math.floor(R() * a.length)];
+  const between = (lo: number, hi: number, step = 500) => Math.round((lo + R() * (hi - lo)) / step) * step;
+  const today = todayIn(s.timezone);
+  const todayD = new Date(`${today}T00:00:00Z`);
+
+  // Roles, departments, payment methods, budgets
+  await q(`INSERT INTO roles (key, name, description, permissions, demo) VALUES
+             ('director', 'Director', 'Approves large claims and sees all company spending', ARRAY['claim.create','claim.approve','claim.view_all','report.view_all'], true),
+             ('cashier', 'Cashier', 'Pays approved claims and keeps the petty cash', ARRAY['claim.create','claim.pay','petty.view'], true)
+           ON CONFLICT (key) DO NOTHING`, [], db);
+  for (const d of DEPARTMENTS) await q(`INSERT INTO departments (name, demo) VALUES ($1, true) ON CONFLICT (name) DO NOTHING`, [d], db);
+  await q(`INSERT INTO payment_methods (key, name, kind, ref_label, sort, demo) VALUES
+             ('kbzpay', 'KBZPay', 'other', 'Transaction ID', 10, true), ('wavemoney', 'Wave Money', 'other', 'Transaction ID', 11, true)
+           ON CONFLICT (key) DO NOTHING`, [], db);
+  const BUDGET: Record<string, number> = { Travel: 9000000, Meals: 4500000, 'Transport / Taxi': 2500000, Fuel: 6000000, 'Office Supplies': 3500000, 'Repairs & Maintenance': 5000000, Training: 3000000, 'Client Entertainment': 4000000 };
+  for (const [n, b] of Object.entries(BUDGET)) await q(`UPDATE categories SET yearly_budget = $2, demo_budget = true WHERE name = $1 AND yearly_budget IS NULL`, [n, b], db);
+  const cats = Object.fromEntries((await q<Row>('SELECT id, name FROM categories', [], db)).map((r) => [r.name, r.id as string]));
+
+  // People (a username already used by a real person gets ".demo")
+  const hash = await bcrypt.hash(DEMO_PASSWORD, 10);
+  const ids: Record<string, string> = {};
+  for (const p of PEOPLE) {
+    let username = p.username;
+    if (await one('SELECT 1 FROM users WHERE username = $1', [username], db)) username = `${p.username}.demo`;
+    const r = await one<Row>(`INSERT INTO users (username, name, email, department, role, password_hash, default_pw, demo, notify_email, notify_telegram, created_at)
+                              VALUES ($1,$2,$3,$4,$5,$6,false,true,false,false, now() - interval '400 days') RETURNING id`,
+      [username, p.name, p.email, p.dept, p.role, hash], db);
+    ids[p.key] = r!.id;
+  }
+  for (const p of PEOPLE) if (p.manager) await q('UPDATE users SET approver_id = $2 WHERE id = $1', [ids[p.key], ids[p.manager]], db);
+
+  // Approval workflow: Finance check from 500,000; Director from 2,000,000 (only if no rules exist yet)
+  const rules = await one<{ n: number }>('SELECT count(*)::int AS n FROM approval_rules', [], db);
+  if (!rules!.n) {
+    await q(`INSERT INTO approval_rules (min_amount, approver_type, label, demo) VALUES (500000, 'team', 'Finance check', true)`, [], db);
+    await q(`INSERT INTO approval_rules (min_amount, approver_type, user_id, label, demo) VALUES (2000000, 'user', $1, 'Director approval', true)`, [ids.khin], db);
+  }
+
+  // Petty cash funds
+  const funds = {
+    hq: (await one<Row>(`INSERT INTO petty_funds (name, custodian_id, float_amount, low_threshold, demo, created_at) VALUES ('Yangon HQ Petty Cash', $1, 2500000, 500000, true, now() - interval '400 days') RETURNING id`, [ids.nilar], db))!.id as string,
+    mdy: (await one<Row>(`INSERT INTO petty_funds (name, custodian_id, float_amount, low_threshold, demo, created_at) VALUES ('Mandalay Branch Cash', $1, 900000, 250000, true, now() - interval '400 days') RETURNING id`, [ids.hla], db))!.id as string,
+  };
+  const bal = { hq: 0, mdy: 0 };
+  let cheque = 4100;
+  const txn = async (fund: 'hq' | 'mdy', kind: string, amount: number, day: string, note: string, by: string, claimId: string | null = null) => {
+    bal[fund] += amount;
+    await q(`INSERT INTO petty_txns (fund_id, kind, amount, claim_id, txn_date, note, created_by, created_by_name, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [funds[fund], kind, amount, claimId, day, note, ids[by], PEOPLE.find((p) => p.key === by)!.name, at(day, 9)], db);
+  };
+  const start = new Date(Date.UTC(todayD.getUTCFullYear(), todayD.getUTCMonth() - 12, 1));
+  await txn('hq', 'topup', 2500000, iso(start), 'Opening balance', 'thandar');
+  await txn('mdy', 'topup', 900000, iso(start), 'Opening balance', 'thandar');
+
+  // Claims: every month for 13 months, each person 1–2 claims; newer months have more claims still in progress.
+  const plan: { who: Person; day: string; group: string; age: number }[] = [];
+  for (let m = 0; m <= 12; m++) {
+    const monthStart = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + m, 1));
+    const daysInMonth = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 0)).getUTCDate();
+    for (const p of PEOPLE) {
+      const n = p.role === 'employee' ? (R() < 0.7 ? 1 : 2) : R() < 0.45 ? 1 : 0;
+      for (let k = 0; k < n; k++) {
+        const dom = 1 + Math.floor(R() * daysInMonth);
+        const d = new Date(monthStart.getTime() + (dom - 1) * DAY);
+        if (d > todayD) continue;
+        plan.push({ who: p, day: iso(d), group: pick(MIX[p.dept]), age: Math.round((todayD.getTime() - d.getTime()) / DAY) });
+      }
+    }
+  }
+  // The last three weeks are busy: everyone has one more claim, so Approvals and "to pay" have plenty in them.
+  for (const p of PEOPLE) {
+    const back = Math.floor(R() * 20);
+    plan.push({ who: p, day: iso(new Date(todayD.getTime() - back * DAY)), group: pick(MIX[p.dept]), age: back });
+  }
+  plan.sort((a, b) => a.day.localeCompare(b.day));
+  // Larger recent claims, waiting at each level of the workflow (Finance check from 500,000, Director from 2,000,000).
+  for (const b of BIG) plan.push({ who: PEOPLE.find((p) => p.key === b.who)!, day: iso(new Date(todayD.getTime() - b.daysAgo * DAY)), group: `big:${b.title}`, age: b.daysAgo });
+
+  // Who acts at a level: the named person, the Cashier for the cashier role, otherwise Finance (the approval team).
+  const approverFor = (st: Stage) => st.kind === 'user' ? st.userId! : st.kind === 'role' ? ids.nilar : ids.thandar;
+  const nameOf = (id: string) => PEOPLE.find((p) => ids[p.key] === id)?.name ?? 'Approver';
+  let made = 0;
+
+  for (const c of plan) {
+    // Items
+    const items: { cat: string; desc: string; amount: number; day: string; merchant: string }[] = [];
+    let title: string;
+    const big = c.group.startsWith('big:') ? BIG.find((b) => `big:${b.title}` === c.group)! : null;
+    if (big) { for (const [cat, desc, amount] of big.items) items.push({ cat, desc, amount, day: c.day, merchant: big.merchant }); title = big.title; }
+    else {
+      const n = 1 + Math.floor(R() * (c.group === 'travel' ? 4 : 3));
+      for (let i = 0; i < n; i++) {
+        const t = pick(T[c.group]);
+        const dd = new Date(new Date(`${c.day}T00:00:00Z`).getTime() + Math.floor(R() * 3) * DAY);
+        items.push({ cat: t[0], desc: t[1], amount: between(t[2], t[3]), day: iso(dd > todayD ? todayD : dd), merchant: t[4] });
+      }
+      title = pick(TITLE[c.group]);
+      if (c.group === 'travel' || c.group === 'local' || c.group === 'meals') {
+        const mo = MONTH[Number(c.day.slice(5, 7)) - 1];
+        title = `${title} – ${mo}`;
+      }
+    }
+    const total = items.reduce((t, i) => t + i.amount, 0);
+
+    // Status by age: older claims are finished; recent ones are at every step.
+    const r = R();
+    let status: 'draft' | 'submitted' | 'approved' | 'rejected' | 'paid' | 'cancelled';
+    if (big) status = big.status;
+    else if (c.age > 60) status = r < 0.9 ? 'paid' : r < 0.96 ? 'rejected' : 'cancelled';
+    else if (c.age > 25) status = r < 0.55 ? 'paid' : r < 0.75 ? 'approved' : r < 0.9 ? 'submitted' : 'rejected';
+    else status = r < 0.12 ? 'paid' : r < 0.3 ? 'approved' : r < 0.78 ? 'submitted' : r < 0.88 ? 'rejected' : 'draft';
+
+    const created = at(c.day, 10 + Math.floor(R() * 6), Math.floor(R() * 60));
+    const claimNo = await nextClaimNo(db, created);
+    const approverId = c.who.manager ? ids[c.who.manager] : null;
+    const cl = await one<Row>(`INSERT INTO claims (claim_no, user_id, title, notes, approver_id, total, created_at, updated_at) VALUES ($1,$2,$3,'',$4,$5,$6,$6) RETURNING id`,
+      [claimNo, ids[c.who.key], title, approverId, total, created], db);
+    const id = cl!.id as string;
+    for (const [i, it] of items.entries()) {
+      await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, amount, sort) VALUES ($1,$2,$3,$4,$5,$6)', [id, it.day, cats[it.cat] ?? null, it.desc, it.amount, i], db);
+    }
+    const merchant = items[0].merchant;
+    await q(`INSERT INTO attachments (claim_id, filename, mime, size, data, uploaded_by, created_at) VALUES ($1,$2,'application/pdf',$3,$4,$5,$6)`,
+      [id, `receipt-${merchant.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`, 0, receiptPdf(merchant, `R-${claimNo.replace(/\W/g, '').slice(-6)}`, c.day, items.map((i) => [i.desc, i.amount]), s.currency), ids[c.who.key], created], db);
+    await q(`UPDATE attachments SET size = length(data) WHERE claim_id = $1`, [id], db);
+    const ev = async (who: string | null, action: string, note: string, when: Date) =>
+      q('INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,$3,$4,$5,$6)', [id, who, who ? nameOf(who) : 'System', action, note, when], db);
+    await ev(ids[c.who.key], 'Created', '', created);
+    made++;
+    if (status === 'draft') continue;
+
+    // Submitted: the route is fixed now (current workflow rules).
+    const submitted = new Date(created.getTime() + (1 + R() * 20) * 3600e3);
+    const stages = await buildStages(db, ids[c.who.key], approverId, total);
+    await ev(ids[c.who.key], 'Submitted', stages.length > 1 ? `Approval route: ${stages.map((x) => x.label).join(' → ')}` : '', submitted);
+    let t = submitted.getTime();
+    // How far it got: rejected stops at a random level; submitted waits at one; others pass every level.
+    const stopAt = big?.waitLevel !== undefined ? Math.min(big.waitLevel, stages.length - 1) : status === 'submitted' ? Math.floor(R() * stages.length) : status === 'rejected' ? Math.floor(R() * stages.length) : status === 'cancelled' ? 0 : stages.length;
+    let decidedBy: string | null = null;
+    for (let i = 0; i < stopAt; i++) {
+      t += (4 + R() * 40) * 3600e3;
+      const by = approverFor(stages[i]);
+      await q('INSERT INTO claim_approvals (claim_id, stage, label, user_id, user_name, note, at) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, i, stages[i].label, by, nameOf(by), '', new Date(t)], db);
+      await ev(by, i === stages.length - 1 ? (stages.length > 1 ? `Approved (final, level ${stages.length})` : 'Approved') : `Approved (level ${i + 1} of ${stages.length}) — sent to ${stages[i + 1].label}`, '', new Date(t));
+      decidedBy = by;
+    }
+    const col = stageColumns(stages[Math.min(stopAt, stages.length - 1)]);
+    if (status === 'submitted' || status === 'cancelled') {
+      await q(`UPDATE claims SET status = $2, submitted_at = $3, stages = $4, stage = $5, approver_id = $6, approver_role = $7, updated_at = $8 WHERE id = $1`,
+        [id, status, submitted, JSON.stringify(stages), stopAt, col.approverId, col.approverRole, new Date(t)], db);
+      if (status === 'cancelled') await ev(ids[c.who.key], 'Cancelled', '', new Date(t + 3600e3));
+      continue;
+    }
+    if (status === 'rejected') {
+      t += (3 + R() * 30) * 3600e3;
+      const by = approverFor(stages[stopAt]), note = pick(REJECT);
+      await q(`UPDATE claims SET status = 'rejected', submitted_at = $2, stages = $3, stage = $4, approver_id = $5, approver_role = $6, decided_at = $7, decided_by = $8, decision_note = $9, updated_at = $7 WHERE id = $1`,
+        [id, submitted, JSON.stringify(stages), stopAt, col.approverId, col.approverRole, new Date(t), by, note], db);
+      await ev(by, 'Rejected', note, new Date(t));
+      continue;
+    }
+    // Approved (all levels passed), maybe paid
+    await q(`UPDATE claims SET status = 'approved', submitted_at = $2, stages = $3, stage = $4, approver_id = NULL, approver_role = NULL, decided_at = $5, decided_by = $6, updated_at = $5 WHERE id = $1`,
+      [id, submitted, JSON.stringify(stages), stages.length - 1, new Date(t), decidedBy], db);
+    if (status !== 'paid') continue;
+    t += (12 + R() * 96) * 3600e3;
+    const paidDay = iso(new Date(Math.min(t, todayD.getTime())));
+    const petty = total <= 400000 && R() < 0.85;
+    const fund: 'hq' | 'mdy' = c.who.dept === 'Operations' && R() < 0.5 ? 'mdy' : 'hq';
+    if (petty) {
+      if (bal[fund] < total + (fund === 'hq' ? 300000 : 150000)) await txn(fund, 'topup', (fund === 'hq' ? 2500000 : 900000) - bal[fund], paidDay, `Replenishment, cheque CHQ-${cheque++}`, 'thandar');
+      await txn(fund, 'payout', -total, paidDay, `${claimNo} · ${c.who.name} · ${title}`, fund === 'hq' ? 'nilar' : 'hla', id);
+      await q(`UPDATE claims SET status = 'paid', paid_at = $2, paid_by = $3, pay_method = 'petty_cash', pay_ref = $4, fund_id = $5, updated_at = $2 WHERE id = $1`,
+        [id, at(paidDay, 15), ids[fund === 'hq' ? 'nilar' : 'hla'], `PV-${1000 + made}`, funds[fund]], db);
+      await ev(ids[fund === 'hq' ? 'nilar' : 'hla'], 'Paid by Petty cash', `PV-${1000 + made}`, at(paidDay, 15));
+    } else {
+      const m = R() < 0.65 ? ['bank', 'Bank transfer', `TRX-${800000 + made * 7}`] : R() < 0.6 ? ['kbzpay', 'KBZPay', `KBZ${9100000 + made * 13}`] : ['wavemoney', 'Wave Money', `WM${5200000 + made * 11}`];
+      await q(`UPDATE claims SET status = 'paid', paid_at = $2, paid_by = $3, pay_method = $4, pay_ref = $5, updated_at = $2 WHERE id = $1`, [id, at(paidDay, 16), ids.thandar, m[0], m[2]], db);
+      await ev(ids.thandar, `Paid by ${m[1]}`, m[2], at(paidDay, 16));
+    }
+  }
+
+  // A monthly cash count that was slightly short, as happens in real life.
+  await txn('hq', 'adjust', -3500, iso(new Date(todayD.getTime() - 35 * DAY)), 'Monthly cash count: short by coins', 'nilar');
+  return { people: PEOPLE.length, claims: made };
+}
+
+export type DemoAction = 'load' | 'reset' | 'remove';
+export async function runDemo(user: PublicUser, action: DemoAction) {
+  if (user.role !== 'admin') throw new HttpError(403, 'forbidden', 'Only an admin can change demo data.');
+  return tx(async (db) => {
+    await db.query('SELECT pg_advisory_xact_lock(825003)'); // one demo job at a time
+    const loaded = !!(await one('SELECT 1 FROM users WHERE demo LIMIT 1', [], db));
+    if (action === 'load' && loaded) throw new HttpError(409, 'loaded', 'Demo data is already loaded. Use Reset to start it again.');
+    if (action !== 'load') await removeDemo(db);
+    if (action !== 'remove') await loadDemo(db);
+    return action;
+  });
+}

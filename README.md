@@ -30,7 +30,7 @@ npm run dev                  # http://localhost:3000
 
 The tables are created on the first request. You can also create them up front with `npm run db:setup`, or by running `db/schema.sql` and `db/seed.sql` (see [db/README.md](db/README.md)). Sign in with **admin / admin** and the app will ask you to change the password.
 
-**Demo data (optional):** with the app running on a fresh local database, `node scripts/seed-demo.mjs http://localhost:3000` adds a sample company, people (password `demo123`), a custom Cashier role, two petty cash funds and about 17 claims across the year. It refuses to run against anything but localhost.
+**Demo data (optional):** sign in as admin and open **Settings → Demo data → Load demo data**. This adds a year of sample data: 14 people, Director and Cashier roles, a 3-level approval workflow, petty cash, and about 190 claims with receipts. Reset or remove it there at any time; it never touches real records. Locally, `node scripts/seed-demo.mjs http://localhost:3000` does the same.
 
 ## Deploy to Vercel
 

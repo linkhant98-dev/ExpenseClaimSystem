@@ -7,6 +7,7 @@ import { Integrations } from '@/components/settings/Integrations';
 import { Branding } from '@/components/settings/Branding';
 import { Lists } from '@/components/settings/Lists';
 import { Workflow } from '@/components/settings/Workflow';
+import { DemoData } from '@/components/settings/DemoData';
 import type { PublicUser, Role, Settings } from '@/lib/types';
 import type { Perm, RoleDef } from '@/lib/perms';
 
@@ -22,7 +23,7 @@ export default function SettingsPage() {
     ...(can('settings.manage') || can('user.manage') ? [['lists', 'Lists']] : []),
     ...(can('category.manage') ? [['categories', 'Categories']] : []),
     ...(can('report.view_all') ? [['receipts', 'Download receipts']] : []),
-    ...(can('settings.manage') ? [['log', 'Alert log']] : []),
+    ...(can('settings.manage') ? [['log', 'Alert log'], ['demo', 'Demo data']] : []),
   ];
   // Remember the tab in the address (#workflow), so a reload or a shared link opens it again.
   const [tab, setTabState] = useState(tabs[0]?.[0] ?? '');
@@ -43,6 +44,7 @@ export default function SettingsPage() {
       {tab === 'categories' && <Categories />}
       {tab === 'receipts' && <ReceiptExport />}
       {tab === 'log' && <Log />}
+      {tab === 'demo' && <DemoData />}
     </div>
   );
 }

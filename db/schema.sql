@@ -223,6 +223,15 @@ CREATE TABLE IF NOT EXISTS assets (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Demo data (Settings → Demo data) is flagged so it can be reset or removed without touching real records.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE petty_funds ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE approval_rules ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE payment_methods ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS demo_budget boolean NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS notify_log (
   id bigserial PRIMARY KEY,
   channel text NOT NULL,
