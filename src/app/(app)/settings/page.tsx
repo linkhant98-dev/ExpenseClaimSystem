@@ -33,7 +33,7 @@ export default function SettingsPage() {
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}><div><h1>Settings</h1><div className="muted small">Company, branding, integrations, people, approval workflow and lists</div></div></div>
       {tabs.length === 0 && <div className="alert warn">Your role has no settings permissions.</div>}
-      <div className="seg">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <div className="seg seg-wrap">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'general' && <General />}
       {tab === 'branding' && <Branding />}
       {tab === 'integrations' && <Integrations />}

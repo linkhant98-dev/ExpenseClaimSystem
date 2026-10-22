@@ -343,3 +343,6 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 .route { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .route-step { display: inline-flex; align-items: center; padding: 6px 12px 6px 6px; border: 1px solid var(--border); border-radius: 99px; font-size: 13px; font-weight: 600; background: var(--surface); }
 .route-step + .route-step::before { content: '→'; margin: 0 8px 0 -2px; color: var(--faint); }
+
+/* Settings has many tabs: wrap them onto more lines instead of hiding some off-screen. */
+.seg.seg-wrap { flex-wrap: wrap; overflow: visible; }
