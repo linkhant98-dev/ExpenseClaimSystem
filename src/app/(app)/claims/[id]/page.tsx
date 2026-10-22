@@ -68,9 +68,9 @@ export default function ClaimPage() {
 
       {err && <div className="alert error">{err}</div>}
       {c.status === 'rejected' && <div className="alert error"><b>Rejected by {c.decidedByName}:</b> {c.decisionNote}</div>}
-      {c.status === 'submitted' && <div className="alert info">{c.level1At ? `First approval by ${c.level1ByName}. Waiting for final approval by finance/admin.` : `Waiting for approval by ${c.approverName || 'the finance/admin team'}.`}</div>}
+      {c.status === 'submitted' && <div className="alert info">Waiting for {c.stages.length > 1 ? `level ${c.stage + 1} of ${c.stages.length}: ` : ''}<b>{c.approverName || c.approverRoleName || c.stages[c.stage]?.label || 'the approval team'}</b>{c.approverRoleName ? ' (anyone with this role)' : ''}.</div>}
       {c.status === 'approved' && <div className="alert info">Approved by {c.decidedByName}{c.decisionNote ? ` — “${c.decisionNote}”` : ''}. Waiting for payment.</div>}
-      {c.status === 'paid' && <div className="alert ok">Paid {fmtDate(c.paidAt)} by {c.payMethod === 'petty_cash' ? <>petty cash (<Link href={`/petty-cash/${c.fundId}`}>{c.fundName}</Link>)</> : c.payMethod === 'bank' ? 'bank transfer' : 'cash'}{c.payRef ? ` · Ref ${c.payRef}` : ''}{c.paidByName ? ` · by ${c.paidByName}` : ''}.</div>}
+      {c.status === 'paid' && <div className="alert ok">Paid {fmtDate(c.paidAt)} by {c.payMethodName}{c.fundId ? <> (<Link href={`/petty-cash/${c.fundId}`}>{c.fundName}</Link>)</> : null}{c.payRef ? ` · Ref ${c.payRef}` : ''}{c.paidByName ? ` · by ${c.paidByName}` : ''}.</div>}
 
       <div className="grid two" style={{ alignItems: 'start' }}>
         <div className="stack">
@@ -105,13 +105,33 @@ export default function ClaimPage() {
         <div className="stack">
           <div className="card card-pad stack-sm small">
             <Info k="Employee" v={c.userName} />
-            <Info k="Approver" v={c.approverName || (c.level1At ? 'Finance / admin (final)' : 'Finance / admin team')} />
+            {c.stages.length === 0 && <Info k="Approver" v={c.approverName || 'Approval team'} />}
             {c.level1At && <Info k="First approval" v={`${c.level1ByName} · ${fmtDate(c.level1At)}`} />}
             <Info k="Created" v={fmtDateTime(c.createdAt)} />
             {c.submittedAt && <Info k="Submitted" v={fmtDateTime(c.submittedAt)} />}
             {c.decidedAt && <Info k={c.status === 'rejected' ? 'Rejected' : 'Approved'} v={`${fmtDateTime(c.decidedAt)} · ${c.decidedByName}`} />}
             {c.notes && <Info k="Notes" v={c.notes} />}
           </div>
+          {c.stages.length > 0 && (
+            <div className="card">
+              <div className="card-head"><h2>Approval route</h2><span className="tiny muted">{c.stages.length} level{c.stages.length > 1 ? 's' : ''}</span></div>
+              {c.stages.map((st, i) => {
+                const done = c.approvals?.find((a) => a.stage === i);
+                const current = c.status === 'submitted' && i === c.stage;
+                return (
+                  <div key={i} className="list-item">
+                    <div className={`step-num${done || ['approved', 'paid'].includes(c.status) ? ' done' : ''}`}>{done || ['approved', 'paid'].includes(c.status) ? <Icon name="check" size={16} /> : i + 1}</div>
+                    <div className="grow">
+                      <div style={{ fontWeight: 600 }}>{st.label}</div>
+                      <div className="tiny muted">{done ? `Approved by ${done.userName} · ${fmtDateTime(done.at)}` : current ? 'Waiting now' : c.status === 'rejected' && i >= c.stage ? 'Not reached' : ['approved', 'paid'].includes(c.status) ? 'Approved' : 'Next'}</div>
+                      {done?.note && <div className="small">“{done.note}”</div>}
+                    </div>
+                    {current && <span className="badge t-amber">Pending</span>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div className="card">
             <div className="card-head"><h2>History</h2></div>
             <div className="card-pad">
@@ -162,47 +182,52 @@ function NoteDialog({ kind, claim, busy, err, onClose, onDone }: { kind: 'approv
       <div className="stack">
         {err && <div className="alert error">{err}</div>}
         <div className="small"><b>{claim.claimNo}</b> · {claim.userName} · <b>{money(claim.total)}</b></div>
-        {kind === 'unpay' && claim.payMethod === 'petty_cash' && <div className="alert warn">{money(claim.total)} will be put back into {claim.fundName} with a reversal line.</div>}
+        {kind === 'unpay' && claim.fundId && <div className="alert warn">{money(claim.total)} will be put back into {claim.fundName} with a reversal line.</div>}
         <label className="field">{t[1]}<textarea className="input" value={note} onChange={(e) => setNote(e.target.value)} autoFocus maxLength={1000} /></label>
       </div>
     </Modal>
   );
 }
 
+interface Method { key: string; name: string; kind: 'petty_cash' | 'other'; refLabel: string }
 function PayDialog({ claim, busy, err, onClose, onPay }: { claim: Claim; busy: boolean; err: string; onClose: () => void; onPay: (p: { method: PayMethod; fundId: string | null; ref: string; date: string }) => void }) {
   const { money } = useApp();
-  const { data } = useLoad(() => api<{ funds: Fund[] }>('funds?active=1'), []);
-  const [method, setMethod] = useState<PayMethod>('petty_cash');
+  const { data } = useLoad(() => Promise.all([api<{ funds: Fund[] }>('funds?active=1'), api<{ methods: Method[] }>('lists/payment-methods')]), []);
+  const [methodKey, setMethodKey] = useState('');
   const [fundId, setFundId] = useState('');
   const [ref, setRef] = useState('');
   const [date, setDate] = useState(today());
-  const funds = data?.funds ?? [];
+  const funds = data?.[0].funds ?? [], methods = data?.[1].methods ?? [];
+  const m = methods.find((x) => x.key === methodKey) ?? methods[0];
+  const petty = m?.kind === 'petty_cash';
   const fund = funds.find((f) => f.id === (fundId || funds[0]?.id));
-  const short = method === 'petty_cash' && fund && fund.balance < claim.total;
+  const short = petty && fund && fund.balance < claim.total;
   return (
     <Modal title={`Pay ${claim.claimNo}`} onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Close</button>
-      <button className="btn primary" disabled={busy || !!short || (method === 'petty_cash' && !fund)} onClick={() => onPay({ method, fundId: method === 'petty_cash' ? fund!.id : null, ref, date })}>{busy ? 'Saving…' : `Pay ${money(claim.total)}`}</button>
+      <button className="btn primary" disabled={busy || !m || !!short || (petty && !fund)} onClick={() => onPay({ method: m!.key, fundId: petty ? fund!.id : null, ref, date })}>{busy ? 'Saving…' : `Pay ${money(claim.total)}`}</button>
     </>}>
       <div className="stack">
         {err && <div className="alert error">{err}</div>}
-        <div className="seg">
-          {([['petty_cash', 'Petty cash'], ['bank', 'Bank transfer'], ['cash', 'Cash / other']] as const).map(([k, l]) => <button key={k} className={method === k ? 'on' : ''} onClick={() => setMethod(k)}>{l}</button>)}
-        </div>
-        {method === 'petty_cash' && (funds.length === 0 ? <div className="alert warn">No petty cash fund yet. <Link href="/petty-cash">Create one</Link> first.</div> : (
-          <>
-            <label className="field">Fund
-              <select className="input" value={fund?.id ?? ''} onChange={(e) => setFundId(e.target.value)}>
-                {funds.map((f) => <option key={f.id} value={f.id}>{f.name} — balance {money(f.balance)}</option>)}
-              </select>
-            </label>
-            {fund && <div className={`alert ${short ? 'error' : 'info'}`}>{short ? `Not enough cash: ${fund.name} has ${money(fund.balance)}. Top it up first.` : `Balance after paying: ${money(fund.balance - claim.total)}`}</div>}
-          </>
-        ))}
-        <div className="form-grid">
-          <label className="field">Payment date<input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-          <label className="field">Reference (optional)<input className="input" value={ref} onChange={(e) => setRef(e.target.value)} placeholder={method === 'bank' ? 'Transfer ID' : 'Voucher no'} /></label>
-        </div>
+        {!data ? <Loading /> : <>
+          <div className="chips" role="radiogroup" aria-label="Payment method">
+            {methods.map((x) => <button key={x.key} type="button" role="radio" aria-checked={m?.key === x.key} className={`chip${m?.key === x.key ? ' on' : ''}`} onClick={() => setMethodKey(x.key)}>{x.name}</button>)}
+          </div>
+          {petty && (funds.length === 0 ? <div className="alert warn">No petty cash fund yet. <Link href="/petty-cash">Create one</Link> first.</div> : (
+            <>
+              <label className="field">Fund
+                <select className="input" value={fund?.id ?? ''} onChange={(e) => setFundId(e.target.value)}>
+                  {funds.map((f) => <option key={f.id} value={f.id}>{f.name} — balance {money(f.balance)}</option>)}
+                </select>
+              </label>
+              {fund && <div className={`alert ${short ? 'error' : 'info'}`}>{short ? `Not enough cash: ${fund.name} has ${money(fund.balance)}. Top it up first.` : `Balance after paying: ${money(fund.balance - claim.total)}`}</div>}
+            </>
+          ))}
+          <div className="form-grid">
+            <label className="field">Payment date<input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+            <label className="field">{m?.refLabel || 'Reference'} (optional)<input className="input" value={ref} onChange={(e) => setRef(e.target.value)} /></label>
+          </div>
+        </>}
       </div>
     </Modal>
   );

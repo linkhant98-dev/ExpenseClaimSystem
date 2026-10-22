@@ -8,7 +8,7 @@ import { biometry, forgetPushToken, isNative, lockEnabled, setLockEnabled, verif
 import type { PublicUser } from '@/lib/types';
 
 export default function Profile() {
-  const { user, setUser, toast } = useApp();
+  const { user, setUser, toast, settings } = useApp();
   const router = useRouter();
   const [f, setF] = useState({ name: user.name, email: user.email, telegramChatId: user.telegramChatId, notifyEmail: user.notifyEmail, notifyTelegram: user.notifyTelegram, notifyPush: user.notifyPush, approverId: user.approverId ?? '' });
   const [bio, setBio] = useState<Biometry>({ available: false, label: '' });
@@ -53,7 +53,7 @@ export default function Profile() {
   const logout = async () => { await forgetPushToken(); await api('auth/logout', { method: 'POST' }); router.replace('/login'); router.refresh(); };
   const toggleLock = async (on: boolean) => {
     if (on) {
-      try { await verifyBiometric(`Turn on ${bio.label} unlock`); } catch { return toast(`${bio.label} was not confirmed.`); }
+      try { await verifyBiometric(`Unlock ${settings.appName}`, `Turn on ${bio.label} unlock`); } catch { return toast(`${bio.label} was not confirmed.`); }
     }
     setLockEnabled(on); setLock(on); toast(on ? `${bio.label} unlock is on` : `${bio.label} unlock is off`);
   };

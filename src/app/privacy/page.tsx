@@ -5,7 +5,7 @@ import { getSettings } from '@/lib/settings';
 import { ready } from '@/lib/bootstrap';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Privacy Policy · Expense Claims' };
+export const metadata: Metadata = { title: 'Privacy Policy' };
 
 export default async function Privacy() {
   await ready();
@@ -14,7 +14,7 @@ export default async function Privacy() {
   const contact = s.supportEmail ? <a href={`mailto:${s.supportEmail}`}>{s.supportEmail}</a> : 'your company administrator';
   return (
     <PublicPage eyebrow="Legal" title="Privacy Policy" updated="22 October 2026">
-      <p>This policy explains how the <b>{co} Expense Claims</b> app (web, iPhone and Android) handles personal information. The app is an internal business tool: {co} creates accounts for its staff so they can claim work expenses, approve claims and manage petty cash.</p>
+      <p>This policy explains how the <b>{co} {s.appName}</b> app (web, iPhone and Android) handles personal information. The app is an internal business tool: {co} creates accounts for its staff so they can claim work expenses, approve claims and manage petty cash.</p>
 
       <h2>Who is responsible</h2>
       <p>{co} is responsible for the information in this app. Questions or requests: {contact}.</p>

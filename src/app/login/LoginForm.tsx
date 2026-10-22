@@ -11,7 +11,7 @@ const POINTS = [
   ['chart', 'Clear reports', 'Monthly and yearly totals, Excel and receipts.'],
 ] as const;
 
-export function LoginForm({ company, firstRun }: { company: string; firstRun: boolean }) {
+export function LoginForm({ company, appName, logo, firstRun }: { company: string; appName: string; logo: string; firstRun: boolean }) {
   const router = useRouter();
   const [username, setU] = useState('');
   const [password, setP] = useState('');
@@ -36,10 +36,10 @@ export function LoginForm({ company, firstRun }: { company: string; firstRun: bo
     <div className="auth">
       <aside className="auth-side">
         <div className="row" style={{ gap: 14 }}>
-          <span className="logo-chip"><img src="/sunfix-logo.png" className="logo logo-sm" alt="Sunfix" /></span>
+          <span className="logo-chip"><img src={logo} className="logo logo-sm" alt={company} /></span>
         </div>
         <div>
-          <div className="eyebrow" style={{ marginBottom: 16 }}>Expense Claims{company && company !== 'Sunfix' ? ` · ${company}` : ''}</div>
+          <div className="eyebrow" style={{ marginBottom: 16 }}>{appName}{company && company !== 'Sunfix' ? ` · ${company}` : ''}</div>
           <h2 className="auth-title">Spend less time on expense claims.</h2>
           <div className="auth-points">
             {POINTS.map(([icon, t, d]) => (
@@ -56,8 +56,8 @@ export function LoginForm({ company, firstRun }: { company: string; firstRun: bo
       <main className="auth-main">
         <form className="auth-form stack" onSubmit={submit} noValidate>
           <div className="auth-mobile-brand stack-sm" style={{ gap: 10 }}>
-            <img src="/sunfix-logo.png" className="logo" alt="Sunfix" />
-            <div className="eyebrow">Expense Claims</div>
+            <img src={logo} className="logo" alt={company} />
+            <div className="eyebrow">{appName}</div>
           </div>
           <div>
             <div className="eyebrow hide-sm" style={{ marginBottom: 10 }}>Sign in</div>

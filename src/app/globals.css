@@ -335,3 +335,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 .lock-screen { position: fixed; inset: 0; z-index: 100; background: var(--surface); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
 .lock-screen .logo { margin-bottom: 18px; }
 .lock-icon { width: 72px; height: 72px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; }
+.logo-box { display: grid; place-items: center; height: 92px; border: 1px dashed var(--border); border-radius: 10px; background: repeating-conic-gradient(var(--surface-2) 0% 25%, var(--surface) 0% 50%) 50% / 16px 16px; }
+.logo-box img { max-height: 56px; max-width: 80%; }
+.step-num { width: 30px; height: 30px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; font-weight: 800; font-size: 13px; flex-shrink: 0; }
+.step-num.sm { width: 22px; height: 22px; font-size: 11px; display: inline-grid; margin-right: 6px; }
+.step-num.done { background: var(--primary); color: var(--on-primary); }
+.route { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.route-step { display: inline-flex; align-items: center; padding: 6px 12px 6px 6px; border: 1px solid var(--border); border-radius: 99px; font-size: 13px; font-weight: 600; background: var(--surface); }
+.route-step + .route-step::before { content: '→'; margin: 0 8px 0 -2px; color: var(--faint); }

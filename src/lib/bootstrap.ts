@@ -1,7 +1,9 @@
 import bcrypt from 'bcryptjs';
 import { SCHEMA_SQL } from './schema';
 import { tx } from './db';
-import { defaultSettings } from './settings';
+import { defaultSettings, getSettings, saveSettings } from './settings';
+import { DEFAULT_PAY_METHODS } from './lists';
+import { migrateThreshold } from './approvals';
 import { DEFAULT_ROLES } from './perms';
 
 const DEFAULT_CATEGORIES = ['Travel', 'Transport / Taxi', 'Fuel', 'Meals', 'Accommodation', 'Office Supplies', 'Phone & Internet', 'Client Entertainment', 'Repairs & Maintenance', 'Training', 'Others'];
@@ -28,6 +30,13 @@ async function init() {
     if (c.n === 0) {
       for (const [i, name] of DEFAULT_CATEGORIES.entries()) await db.query('INSERT INTO categories (name, sort) VALUES ($1, $2)', [name, i]);
     }
+    for (const [i, m] of DEFAULT_PAY_METHODS.entries()) {
+      await db.query('INSERT INTO payment_methods (key, name, kind, ref_label, sort) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (key) DO NOTHING', [m.key, m.name, m.kind, m.refLabel, i]);
+    }
+    // Departments typed on people before the list existed become list entries.
+    await db.query(`INSERT INTO departments (name) SELECT DISTINCT department FROM users WHERE department <> '' ON CONFLICT (name) DO NOTHING`);
+    const s = await getSettings(db);
+    if (await migrateThreshold(db, s.highValueThreshold)) await saveSettings({ highValueThreshold: 0 }, db);
     const { rows: [u] } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM users');
     if (u.n === 0) {
       const username = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
