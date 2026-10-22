@@ -35,11 +35,11 @@ export function LoginForm({ company, firstRun }: { company: string; firstRun: bo
   return (
     <div className="auth">
       <aside className="auth-side">
-        <div className="brand" style={{ padding: 0, color: '#fff' }}>
-          <img src="/icon.svg" className="brand-mark" alt="" style={{ boxShadow: '0 0 0 2px rgba(255,255,255,.25)' }} />
-          <div>Expense Claims<small style={{ color: 'rgba(255,255,255,.7)' }}>{company}</small></div>
+        <div className="row" style={{ gap: 14 }}>
+          <span className="logo-chip"><img src="/sunfix-logo.png" className="logo logo-sm" alt="Sunfix" /></span>
         </div>
         <div>
+          <div className="eyebrow" style={{ marginBottom: 16 }}>Expense Claims{company && company !== 'Sunfix' ? ` · ${company}` : ''}</div>
           <h2 className="auth-title">Spend less time on expense claims.</h2>
           <div className="auth-points">
             {POINTS.map(([icon, t, d]) => (
@@ -55,10 +55,12 @@ export function LoginForm({ company, firstRun }: { company: string; firstRun: bo
 
       <main className="auth-main">
         <form className="auth-form stack" onSubmit={submit} noValidate>
-          <div className="brand auth-mobile-brand" style={{ padding: 0 }}>
-            <img src="/icon.svg" className="brand-mark" alt="" /><div>Expense Claims<small>{company}</small></div>
+          <div className="auth-mobile-brand stack-sm" style={{ gap: 10 }}>
+            <img src="/sunfix-logo.png" className="logo" alt="Sunfix" />
+            <div className="eyebrow">Expense Claims</div>
           </div>
           <div>
+            <div className="eyebrow hide-sm" style={{ marginBottom: 10 }}>Sign in</div>
             <h1>Welcome back</h1>
             <div className="muted small" style={{ marginTop: 4 }}>Sign in with the username your admin gave you.</div>
           </div>

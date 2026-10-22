@@ -1,4 +1,4 @@
-// Draws the app icon (indigo tile with a white receipt) as PNGs, no image libraries needed.
+// Draws the app icon (Sunfix-green tile with a white receipt) as PNGs, no image libraries needed.
 import { deflateSync } from 'node:zlib';
 
 const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
@@ -28,7 +28,7 @@ export function png(size, inside, opts = {}) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-const INDIGO = [79, 70, 229], WHITE = [255, 255, 255], SOFT = [199, 210, 254];
+const INDIGO = [0, 139, 71], WHITE = [255, 255, 255], SOFT = [159, 217, 182]; // Sunfix green (name kept for the drawing code)
 function roundRect(x, y, x0, y0, x1, y1, rad) {
   if (x < x0 || x > x1 || y < y0 || y > y1) return false;
   const cx = Math.min(Math.max(x, x0 + rad), x1 - rad), cy = Math.min(Math.max(y, y0 + rad), y1 - rad);

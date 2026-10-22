@@ -55,7 +55,11 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand"><img src="/icon.svg" className="brand-mark" alt="" /><div>Expense Claims<small>{settings.companyName}</small></div></div>
+        <div className="brand" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+          <img src="/sunfix-logo.png" className="logo" alt="Sunfix" />
+          <div className="eyebrow" style={{ fontSize: 10.5 }}>Expense Claims</div>
+          {settings.companyName && settings.companyName !== 'Sunfix' && <span className="brand-sub" style={{ marginTop: -4 }}>{settings.companyName}</span>}
+        </div>
         {user.permissions.includes('claim.create') && <Link href="/claims/new" className="btn primary block" style={{ marginBottom: 14 }}><Icon name="plus" /> New claim</Link>}
         <nav className="stack-sm" style={{ gap: 2 }}>
           {items.map((i) => (
@@ -73,7 +77,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
       </aside>
       <div className="main">
         <header className="topbar">
-          <div className="brand grow"><img src="/icon.svg" className="brand-mark" alt="" /><div className="ellipsis">{settings.companyName}</div></div>
+          <div className="brand grow" style={{ gap: 10 }}><img src="/sunfix-logo.png" className="logo logo-sm" alt="Sunfix" /><span className="eyebrow ellipsis" style={{ fontSize: 10 }}>Expense Claims</span></div>
           <Link href="/profile" className="avatar" aria-label="Profile">{initials(user.name)}</Link>
         </header>
         {user.defaultPw && (
