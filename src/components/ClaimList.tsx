@@ -46,7 +46,7 @@ export function ClaimList({ scope, title, subtitle }: { scope: 'mine' | 'all' | 
                   {claims.map((c) => (
                     <tr key={c.id} className="click" onClick={() => router.push(`/claims/${c.id}`)}>
                       <td className="num" style={{ fontWeight: 600 }}>{c.claimNo}</td>
-                      <td><div style={{ fontWeight: 550 }}>{c.title}</div><div className="tiny muted">{c.itemCount} item(s){c.attachmentCount ? ` · ${c.attachmentCount} file(s)` : ''}{c.level1At && c.status === 'submitted' ? ' · awaiting final approval' : ''}</div></td>
+                      <td><div style={{ fontWeight: 550 }}>{c.title}</div><div className="tiny muted">{c.itemCount} item(s){c.attachmentCount ? ` · ${c.attachmentCount} file(s)` : ''}{c.status === 'submitted' && c.stages.length > 1 ? ` · level ${c.stage + 1} of ${c.stages.length}` : ''}</div></td>
                       {scope !== 'mine' && <td>{c.userName}<div className="tiny muted">{c.department}</div></td>}
                       <td className="small">{fmtDate(c.submittedAt || c.createdAt)}</td>
                       <td><StatusBadge status={c.status} /></td>

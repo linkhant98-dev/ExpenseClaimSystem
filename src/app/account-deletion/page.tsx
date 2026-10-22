@@ -5,7 +5,7 @@ import { getSettings } from '@/lib/settings';
 import { ready } from '@/lib/bootstrap';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Delete your account · Expense Claims' };
+export const metadata: Metadata = { title: 'Delete your account' };
 
 /** Public page Google Play asks for: how to delete an account, also without the app. */
 export default async function AccountDeletion() {
@@ -22,7 +22,7 @@ export default async function AccountDeletion() {
       </ol>
       <p>Your account is deleted straight away and you are signed out on every device.</p>
       <h2>Without the app</h2>
-      <p>{s.supportEmail ? <>Email <a href={`mailto:${s.supportEmail}?subject=Delete%20my%20Expense%20Claims%20account`}>{s.supportEmail}</a> from your work email with the subject “Delete my Expense Claims account”.</> : 'Ask your company administrator.'} We complete requests within 7 days.</p>
+      <p>{s.supportEmail ? <>Email <a href={`mailto:${s.supportEmail}?subject=${encodeURIComponent(`Delete my ${s.appName} account`)}`}>{s.supportEmail}</a> from your work email with the subject “Delete my {s.appName} account”.</> : 'Ask your company administrator.'} We complete requests within 7 days.</p>
       <h2>What is deleted and what is kept</h2>
       <ul>
         <li><b>Deleted:</b> your name, username, email, department, Telegram link, phone notification tokens, sign-in and password, your unsubmitted drafts. Claims still waiting for approval are cancelled.</li>

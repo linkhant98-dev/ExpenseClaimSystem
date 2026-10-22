@@ -9,7 +9,7 @@ export const RoleBody = z.object({
   permissions: z.array(z.string().max(40)).max(50),
 });
 
-export const GET = route(async () => ({ roles: await listRoles(), permissions: PERMISSIONS }), { perm: ['user.manage', 'role.manage'] });
+export const GET = route(async () => ({ roles: await listRoles(), permissions: PERMISSIONS }), { perm: ['user.manage', 'role.manage', 'settings.manage'] });
 export const POST = route(async ({ req }) => {
   const key = await createRole(await readJson(req, RoleBody));
   return { key, roles: await listRoles() };

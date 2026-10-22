@@ -37,16 +37,15 @@ The tables are created on the first request. Sign in with **admin / admin** and 
 1. Push this folder to a GitHub repository.
 2. In Vercel, choose **Add New → Project** and import the repository. The framework (Next.js) is detected automatically.
 3. Under **Storage → Create Database → Neon (Postgres)**, connect it to the project. This sets `DATABASE_URL`.
-4. Under **Settings → Environment Variables**, add the following, then redeploy:
+4. Under **Settings → Environment Variables**, add `APP_SECRET`: a long random string (`openssl rand -hex 32`) that encrypts the integration keys. Keep it the same forever. Then redeploy.
+5. Sign in as **admin / admin**, change the password, and set everything else **in the app**:
+   * **Settings → Branding**: app name, main colour, logo
+   * **Settings → Integrations**: app address, Telegram bot token, email (Resend or SMTP), iPhone/Android push keys. These are stored encrypted, with no redeploy needed.
+   * **Settings → Approval workflow**: extra approval levels by amount (approval team, a role or one person)
+   * **Settings → Lists**: departments, payment methods, claim-number format
+   * **Settings → People / Roles & permissions / Categories**
 
-| Variable | Needed? | Notes |
-|---|---|---|
-| `DATABASE_URL` | yes | Set by the Neon integration |
-| `APP_URL` | recommended | e.g. `https://expense-claim.vercel.app`. Used for links in alerts |
-| `ADMIN_PASSWORD` | optional | First admin password, used only when the database is empty (default `admin`) |
-| `TELEGRAM_BOT_TOKEN` | for Telegram | Create a bot with **@BotFather** → `/newbot` |
-| `RESEND_API_KEY` **or** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | for email | Gmail: `smtp.gmail.com`, port `465`, and an App Password |
-| `MAIL_FROM` | for email | e.g. `Expense Claims <claims@yourcompany.com>` |
+Every integration value can also be set as a Vercel environment variable of the same name (`TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `SMTP_HOST`, `APNS_KEY`, `FCM_SERVICE_ACCOUNT`, …). A value saved in Settings wins over the variable. See `.env.example`.
 
 Region is set to `sin1` (Singapore) in `vercel.json`.
 
