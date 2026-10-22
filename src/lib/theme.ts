@@ -21,5 +21,6 @@ export function themeCss(color: string) {
   // Dark mode needs a lighter version that still stands out on a dark background.
   const dark = lum(c) < 0.2 ? mix(c, W, 0.35) : c;
   return `:root{--primary:${toHex(c)};--primary-hover:${toHex(mix(c, K, 0.2))};--primary-soft:${toHex(mix(c, W, 0.92))};--on-primary:${on};--chart-1:${toHex(c)};--chart-2:${toHex(mix(c, W, 0.6))}}`
-    + `@media (prefers-color-scheme: dark){:root{--primary:${toHex(dark)};--primary-hover:${toHex(mix(dark, W, 0.2))};--primary-soft:${toHex(mix(dark, K, 0.78))};--on-primary:${lum(dark) > 0.45 ? '#04140c' : '#ffffff'};--chart-1:${toHex(dark)};--chart-2:${toHex(mix(dark, K, 0.55))}}}`;
+    + `@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--primary:${toHex(dark)};--primary-hover:${toHex(mix(dark, W, 0.2))};--primary-soft:${toHex(mix(dark, K, 0.78))};--on-primary:${lum(dark) > 0.45 ? '#04140c' : '#ffffff'};--chart-1:${toHex(dark)};--chart-2:${toHex(mix(dark, K, 0.55))}}}`
+    + `:root[data-theme="dark"]{--primary:${toHex(dark)};--primary-hover:${toHex(mix(dark, W, 0.2))};--primary-soft:${toHex(mix(dark, K, 0.78))};--on-primary:${lum(dark) > 0.45 ? '#04140c' : '#ffffff'};--chart-1:${toHex(dark)};--chart-2:${toHex(mix(dark, K, 0.55))}}`;
 }

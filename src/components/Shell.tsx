@@ -7,6 +7,7 @@ import { api } from '@/lib/client';
 import { logoUrl } from '@/lib/theme';
 import { forgetPushToken } from '@/lib/native';
 import { NativeBridge } from './NativeBridge';
+import { ThemeToggle } from './ThemeToggle';
 import type { PublicUser, Settings } from '@/lib/types';
 import type { Perm } from '@/lib/perms';
 
@@ -72,6 +73,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
           ))}
         </nav>
         <div className="spacer" />
+        <div style={{ padding: '0 4px 10px' }}><ThemeToggle /></div>
         <div className="me row">
           <div className="avatar">{initials(user.name)}</div>
           <div className="grow"><div className="ellipsis" style={{ fontWeight: 600 }}>{user.name}</div><div className="muted tiny">{user.roleName}</div></div>
@@ -81,6 +83,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
       <div className="main">
         <header className="topbar">
           <div className="brand grow" style={{ gap: 10 }}><img src={logoUrl(settings)} className="logo logo-sm" alt={settings.companyName} /><span className="eyebrow ellipsis" style={{ fontSize: 10 }}>{settings.appName}</span></div>
+          <ThemeToggle />
           <Link href="/profile" className="avatar" aria-label="Profile">{initials(user.name)}</Link>
         </header>
         {user.defaultPw && (

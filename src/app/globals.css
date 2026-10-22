@@ -23,8 +23,9 @@
   --nav-h: 64px;
   color-scheme: light;
 }
+/* Dark theme: follows the device unless the person picked Light or Dark (html[data-theme], see ThemeToggle). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #08150f; --surface: #0f2219; --surface-2: #13291f; --border: #21402f; --text: #e6efe9; --muted: #9fb3a8; --faint: #6c8577;
     --primary: #2fbf71; --primary-hover: #52d18c; --primary-soft: #133524; --on-primary: #04140c;
     --forest: #0b2f24; --forest-2: #071f17; --forest-text: #cee0d6;
@@ -34,6 +35,16 @@
     --shadow: 0 1px 2px rgba(0,0,0,.35);
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+    --bg: #08150f; --surface: #0f2219; --surface-2: #13291f; --border: #21402f; --text: #e6efe9; --muted: #9fb3a8; --faint: #6c8577;
+    --primary: #2fbf71; --primary-hover: #52d18c; --primary-soft: #133524; --on-primary: #04140c;
+    --forest: #0b2f24; --forest-2: #071f17; --forest-text: #cee0d6;
+    --green: #4fd38b; --green-soft: #12301f; --amber: #f2b84b; --amber-soft: #2b2110; --red: #f28b82; --red-soft: #2e1616;
+    --blue: #6cb4f0; --blue-soft: #10263a; --gray: #a7b8ae; --gray-soft: #182b21;
+    --chart-1: #2fbf71; --chart-2: #2a5a40;
+    --shadow: 0 1px 2px rgba(0,0,0,.35);
+    color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -346,3 +357,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 
 /* Settings has many tabs: wrap them onto more lines instead of hiding some off-screen. */
 .seg.seg-wrap { flex-wrap: wrap; overflow: visible; }
+
+/* Theme switch */
+.theme-switch { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 99px; padding: 3px; gap: 2px; }
+.theme-switch button { border: 0; background: transparent; color: var(--muted); width: 32px; height: 28px; border-radius: 99px; display: grid; place-items: center; cursor: pointer; }
+.theme-switch button.on { background: var(--surface); color: var(--primary); box-shadow: var(--shadow); }

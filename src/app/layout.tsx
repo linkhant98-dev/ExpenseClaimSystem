@@ -4,6 +4,7 @@ import { ready } from '@/lib/bootstrap';
 import { themeCss } from '@/lib/theme';
 import { defaultSettings } from '@/lib/settings';
 import './globals.css';
+import { THEME_SCRIPT } from '@/components/ThemeToggle';
 
 // Branding (colour, name, logo) comes from the database, so pages are never frozen at build time.
 export const dynamic = 'force-dynamic';
@@ -32,8 +33,9 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const css = themeCss((await branding()).primaryColor);
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700;800&display=swap" />
