@@ -375,6 +375,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 /* Demo data strip (Dashboard, Reports) */
 .demo-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px dashed var(--amber); background: var(--amber-soft); border-radius: var(--radius); }
 .demo-bar .btn.ghost svg { transform: rotate(180deg); }
+/* The text keeps a readable width; on a phone the buttons wrap to their own line instead of squeezing it. */
+.demo-bar > .grow { flex: 1 1 220px; }
 
 .nowrap { white-space: nowrap; }
 .table.cashbook tr.opening td { background: var(--surface-2); }
