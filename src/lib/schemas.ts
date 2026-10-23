@@ -104,4 +104,14 @@ export const SettingsSchema = z.object({
     .refine((f) => /^[A-Za-z0-9{}\-_/.]+$/.test(f), 'letters, numbers, - _ / . and {tokens} only'),
   claimNoFormat: z.string().trim().min(3).max(40).refine((f) => /\{SEQ[3-8]\}/.test(f), 'must contain a sequence like {SEQ5}')
     .refine((f) => /^[A-Za-z0-9{}\-_/.]+$/.test(f), 'letters, numbers, - _ / . and {tokens} only'),
+  lhCompany: z.string().trim().max(120),
+  lhAddress: z.string().trim().max(400),
+  lhPhone: z.string().trim().max(100),
+  lhEmail: z.string().trim().max(150),
+  lhColor: z.string().regex(/^(#[0-9a-fA-F]{6})?$/, 'use a colour like #00b140'),
+  voucherTitle: z.string().trim().min(1).max(60),
+  voucherSigners: z.array(z.object({ label: z.string().trim().min(1).max(40), who: z.enum(['none', 'claimant', 'approver', 'final', 'cashier']) })).max(5),
+  voucherSignatures: z.boolean(),
+  voucherQty: z.boolean(),
+  voucherPaper: z.enum(['A5', 'A4']),
 }).partial();

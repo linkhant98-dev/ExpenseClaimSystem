@@ -66,7 +66,10 @@ export default function CashBookPage() {
           <button className="btn icon" onClick={() => setMonth(shift(month, 1))} disabled={month >= thisMonth()} aria-label="Next month"><Icon name="chevronRight" /></button>
           <h2 className="hide-sm" style={{ marginLeft: 6 }}>Cash Book ({data.label})</h2>
         </div>
-        <button className="btn" onClick={() => downloadUrl(`/api/funds/${id}/cashbook/xlsx?month=${month}`, `${data.label} Cashbook.xlsx`).catch((e) => toast(e.message))}><Icon name="download" /> Download Cashbook (Excel)</button>
+        <div className="row wrap">
+          <button className="btn" onClick={() => downloadUrl(`/api/funds/${id}/cashbook/xlsx?month=${month}`, `${data.label} Cashbook.xlsx`).catch((e) => toast(e.message))}><Icon name="download" /> Download Cashbook (Excel)</button>
+          <button className="btn" disabled={!data.rows.some((r) => r.credit && r.claimId)} onClick={() => downloadUrl(`/api/funds/${id}/cashbook/vouchers?month=${month}`, `Vouchers ${data.label}.pdf`).catch((e) => toast(e.message))}><Icon name="file" /> Print vouchers (PDF)</button>
+        </div>
       </div>
 
       {low && <div className="alert error">Balance is at or below the alert level ({money(f.lowThreshold)}). Record cash income of {money(Math.max(0, f.floatAmount - f.balance))} to restore the float.</div>}
@@ -233,6 +236,7 @@ function ExpenseDialog({ fund, claimId, onClose, onSaved }: { fund: Fund; claimI
     <Modal title={claimId ? 'Cash book line' : 'Record expense (Credit −)'} onClose={onClose} wide
       footer={<>
         {claimId && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={remove} disabled={!!busy}><Icon name="trash" /> Delete</button>}
+        {claimId && <button className="btn" onClick={() => downloadUrl(`/api/claims/${claimId}/voucher`, 'Voucher.pdf').catch((e) => setErr(e.message))}><Icon name="file" /> Voucher</button>}
         <button className="btn" onClick={onClose}>Close</button>
         <button className="btn primary" disabled={!!busy || !loaded} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
       </>}>

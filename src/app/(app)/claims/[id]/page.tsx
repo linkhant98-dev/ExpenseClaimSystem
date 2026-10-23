@@ -66,6 +66,7 @@ export default function ClaimPage() {
         </div>
         <div className="row wrap" style={{ gap: 10 }}>
           {c.status !== 'draft' && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/form`, `${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="download" /> {c.kind === 'advance' ? 'Advance form' : 'Claim form'} (PDF)</button>}
+          {c.status !== 'draft' && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/voucher`, `Voucher-${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="file" /> Voucher (PDF)</button>}
           <div className="num" style={{ fontSize: 24, fontWeight: 750 }}>{money(c.total)}</div>
         </div>
       </div>

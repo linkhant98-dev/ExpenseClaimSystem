@@ -38,7 +38,26 @@ export interface Settings {
   permsVersion: number;
   /** Internal: 2 = categories use the cash-book groups. */
   catsVersion: number;
+  /** Letterhead on printed forms (vouchers, claim forms). */
+  lhCompany: string;
+  lhAddress: string;
+  lhPhone: string;
+  lhEmail: string;
+  /** Banner colour; '' = the main colour. */
+  lhColor: string;
+  /** 0 = use the app logo, otherwise the time a letterhead logo was uploaded. */
+  lhLogoVersion: number;
+  /** The printed voucher. */
+  voucherTitle: string;
+  voucherSigners: VoucherSigner[];
+  voucherSignatures: boolean;
+  voucherQty: boolean;
+  voucherPaper: 'A5' | 'A4';
 }
+
+/** A signature place on the voucher and whose signature image goes there. */
+export type SignerWho = 'none' | 'claimant' | 'approver' | 'final' | 'cashier';
+export interface VoucherSigner { label: string; who: SignerWho }
 
 export interface ClaimItem { id?: string; expenseDate: string; categoryId: string | null; categoryName?: string; projectId?: string | null; projectName?: string; description: string; amount: number }
 export interface Attachment { id: string; filename: string; mime: string; size: number; createdAt: string }

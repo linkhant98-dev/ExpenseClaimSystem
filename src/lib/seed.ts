@@ -18,6 +18,17 @@ export const DEFAULT_SETTINGS: Settings = {
   advanceNoFormat: 'CA-{YYYY}-{SEQ5}',
   permsVersion: 1,
   catsVersion: 1,
+  lhCompany: 'SUNFIX CONSULTING MYANMAR Co., Ltd.',
+  lhAddress: 'Dagon Center 2, Unit (B), 8(B), Pyay Road, Sanchaung\nTownship, Yangon, Myanmar.',
+  lhPhone: '09-773103701',
+  lhEmail: 'info.sunfix@sunfixconsulting.com.mm',
+  lhColor: '#00b140',
+  lhLogoVersion: 0,
+  voucherTitle: 'DEBIT VOUCHER',
+  voucherSigners: [{ label: 'Cashier', who: 'cashier' }, { label: 'Chief Accountant', who: 'approver' }, { label: 'Manager', who: 'final' }],
+  voucherSignatures: true,
+  voucherQty: true,
+  voucherPaper: 'A5',
 };
 
 /** Categories as in the "Categories of expense" sheet of the cash book: [group, category]. */

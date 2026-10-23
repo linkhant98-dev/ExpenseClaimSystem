@@ -1,12 +1,11 @@
 /* The printable "Expense claim form" / "Cash advance request" PDF, with each signer's signature image.
    Built with pdf-lib (pure JavaScript, works on Vercel). Standard PDF fonts only cover Western characters,
    so other characters are replaced (see `safe`). */
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import { one, q } from './db';
 import { getClaimFull } from './claims';
 import { getSettings } from './settings';
+import { drawLetterhead, letterheadLogo } from './letterhead';
 import type { PublicUser } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -37,8 +36,7 @@ export async function claimFormPdf(user: PublicUser, id: string) {
   const embed = async (mime: string, data: Uint8Array): Promise<PDFImage | null> => {
     try { return mime === 'image/png' ? await doc.embedPng(data) : mime === 'image/jpeg' ? await doc.embedJpg(data) : null; } catch { return null; }
   };
-  const logoRow = await one<Row>(`SELECT mime, data FROM assets WHERE key = 'logo'`);
-  const logo = logoRow ? await embed(logoRow.mime, logoRow.data) : await readFile(join(process.cwd(), 'public', 'sunfix-logo.png')).then((b) => embed('image/png', b)).catch(() => null);
+  const logo = await letterheadLogo(doc);
   const signerIds = [raw.user_id, raw.paid_by, ...approvals.map((a) => a.user_id)].filter(Boolean);
   const sigs = new Map<string, PDFImage>();
   for (const r of await q<Row>(`SELECT key, mime, data FROM assets WHERE key = ANY($1)`, [signerIds.map((x) => `sig:${x}`)])) {
@@ -60,12 +58,7 @@ export async function claimFormPdf(user: PublicUser, id: string) {
 
   /* ---- header ---- */
   const kindTitle = c.kind === 'advance' ? 'CASH ADVANCE REQUEST' : c.advanceId ? 'EXPENSE CLAIM & ADVANCE SETTLEMENT' : 'EXPENSE CLAIM FORM';
-  if (logo) { const sc = Math.min(130 / logo.width, 34 / logo.height); page.drawImage(logo, { x: M, y: y - logo.height * sc, width: logo.width * sc, height: logo.height * sc }); }
-  text(s.companyName, A4.w - M, y - 10, { f: bold, size: 12, right: true });
-  text(s.appName, A4.w - M, y - 24, { size: 9, color: MUTED, right: true });
-  y -= 52;
-  page.drawRectangle({ x: M, y: y - 4, width: A4.w - 2 * M, height: 3, color: brand });
-  y -= 26;
+  y = drawLetterhead(page, { s, logo, font, bold, safe, margin: M, top: y + 6, scale: 0.9 }) - 22;
   text(kindTitle, M, y, { f: bold, size: 16, color: brand });
   text(c.claimNo, A4.w - M, y, { f: bold, size: 14, right: true });
   y -= 22;

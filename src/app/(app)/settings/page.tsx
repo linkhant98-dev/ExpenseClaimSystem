@@ -5,6 +5,7 @@ import { api, fmtDateTime } from '@/lib/client';
 import { ReceiptExport } from '@/components/ReceiptExport';
 import { Integrations } from '@/components/settings/Integrations';
 import { Branding } from '@/components/settings/Branding';
+import { Letterhead } from '@/components/settings/Letterhead';
 import { Lists } from '@/components/settings/Lists';
 import { Workflow } from '@/components/settings/Workflow';
 import { DemoData } from '@/components/settings/DemoData';
@@ -19,7 +20,7 @@ const loadRoles = () => api<{ roles: RoleDef[]; permissions: PermInfo[] }>('role
 export default function SettingsPage() {
   const { can } = useApp();
   const tabs = [
-    ...(can('settings.manage') ? [['general', 'General & alerts'], ['branding', 'Branding'], ['integrations', 'Integrations'], ['workflow', 'Approval workflow']] : []),
+    ...(can('settings.manage') ? [['general', 'General & alerts'], ['branding', 'Branding'], ['letterhead', 'Letterhead & forms'], ['integrations', 'Integrations'], ['workflow', 'Approval workflow']] : []),
     ...(can('user.manage') ? [['users', 'People']] : []),
     ...(can('role.manage') ? [['roles', 'Roles & permissions']] : []),
     ...(can('settings.manage') || can('user.manage') ? [['lists', 'Lists']] : []),
@@ -38,6 +39,7 @@ export default function SettingsPage() {
       <div className="seg seg-wrap">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'general' && <General />}
       {tab === 'branding' && <Branding />}
+      {tab === 'letterhead' && <Letterhead />}
       {tab === 'integrations' && <Integrations />}
       {tab === 'workflow' && <Workflow />}
       {tab === 'lists' && <Lists />}
