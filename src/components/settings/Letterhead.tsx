@@ -7,8 +7,28 @@ import type { Settings, SignerWho, VoucherSigner } from '@/lib/types';
 
 const WHO: [SignerWho, string][] = [
   ['none', 'Blank (sign by hand)'], ['cashier', 'Who paid it (cashier)'], ['approver', 'First approver (2+ levels)'],
-  ['final', 'Final approver'], ['claimant', 'The employee (claimant)'],
+  ['final', 'Final approver'], ['level1', 'Approval level 1'], ['level2', 'Approval level 2'], ['level3', 'Approval level 3'],
+  ['claimant', 'The employee (claimant)'],
 ];
+
+/** Signature places on a printed form: a label and whose signature image goes there. */
+function SignerList({ value, onChange, max }: { value: VoucherSigner[]; onChange: (v: VoucherSigner[]) => void; max: number }) {
+  const setOne = (i: number, p: Partial<VoucherSigner>) => onChange(value.map((x, k) => (k === i ? { ...x, ...p } : x)));
+  return (
+    <div className="stack-sm" style={{ marginTop: 4 }}>
+      {value.map((x, i) => (
+        <div key={i} className="row">
+          <input className="input" style={{ flex: '1 1 40%' }} value={x.label} maxLength={40} onChange={(e) => setOne(i, { label: e.target.value })} placeholder="e.g. Cashier" />
+          <select className="input" style={{ flex: '1 1 50%' }} value={x.who} onChange={(e) => setOne(i, { who: e.target.value as SignerWho })} aria-label="Signature from">
+            {WHO.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <button className="btn ghost icon danger" onClick={() => onChange(value.filter((_, k) => k !== i))} aria-label="Remove"><Icon name="trash" /></button>
+        </div>
+      ))}
+      {value.length < max && <div><button className="btn sm" onClick={() => onChange([...value, { label: '', who: 'none' }])}><Icon name="plus" /> Add signature place</button></div>}
+    </div>
+  );
+}
 
 /** Settings → Letterhead & forms: the letterhead on printed forms and the debit voucher layout. */
 export function Letterhead() {
@@ -20,7 +40,6 @@ export function Letterhead() {
   const [logoV, setLogoV] = useState(settings.lhLogoVersion);
   const file = useRef<HTMLInputElement>(null);
   const set = (p: Partial<Settings>) => setS((x) => ({ ...x, ...p }));
-  const setSigner = (i: number, p: Partial<VoucherSigner>) => set({ voucherSigners: s.voucherSigners.map((x, k) => (k === i ? { ...x, ...p } : x)) });
   const colour = /^#[0-9a-f]{6}$/i.test(s.lhColor) ? s.lhColor : s.primaryColor;
 
   const save = async () => {
@@ -29,6 +48,7 @@ export function Letterhead() {
       await api('settings', { method: 'PUT', body: {
         lhCompany: s.lhCompany, lhAddress: s.lhAddress, lhPhone: s.lhPhone, lhEmail: s.lhEmail, lhColor: s.lhColor,
         voucherTitle: s.voucherTitle, voucherSigners: s.voucherSigners.filter((x) => x.label.trim()), voucherSignatures: s.voucherSignatures, voucherQty: s.voucherQty, voucherPaper: s.voucherPaper,
+        settleTitle: s.settleTitle, settleSigners: s.settleSigners.filter((x) => x.label.trim()), settlePaper: s.settlePaper,
       } });
       toast('Saved'); router.refresh(); return true;
     } catch (e) { setErr((e as Error).message); return false; } finally { setBusy(false); }
@@ -115,20 +135,26 @@ export function Letterhead() {
           <label className="row small"><input type="checkbox" checked={s.voucherQty} onChange={(e) => set({ voucherQty: e.target.checked })} style={{ width: 18, height: 18 }} /> Show the Qty column</label>
           <label className="row small"><input type="checkbox" checked={s.voucherSignatures} onChange={(e) => set({ voucherSignatures: e.target.checked })} style={{ width: 18, height: 18 }} /> Print signature images (from each person&apos;s Profile)</label>
           <div className="field">Signatures (left to right)
-            <div className="stack-sm" style={{ marginTop: 4 }}>
-              {s.voucherSigners.map((x, i) => (
-                <div key={i} className="row">
-                  <input className="input" style={{ flex: '1 1 40%' }} value={x.label} maxLength={40} onChange={(e) => setSigner(i, { label: e.target.value })} placeholder="e.g. Cashier" />
-                  <select className="input" style={{ flex: '1 1 50%' }} value={x.who} onChange={(e) => setSigner(i, { who: e.target.value as SignerWho })} aria-label="Signature from">
-                    {WHO.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                  </select>
-                  <button className="btn ghost icon danger" onClick={() => set({ voucherSigners: s.voucherSigners.filter((_, k) => k !== i) })} aria-label="Remove"><Icon name="trash" /></button>
-                </div>
-              ))}
-              {s.voucherSigners.length < 5 && <div><button className="btn sm" onClick={() => set({ voucherSigners: [...s.voucherSigners, { label: '', who: 'none' }] })}><Icon name="plus" /> Add signature place</button></div>}
-            </div>
+            <SignerList value={s.voucherSigners} onChange={(v) => set({ voucherSigners: v })} max={5} />
           </div>
         </div>
+      </div>
+
+      <div className="card card-pad stack">
+        <h2>Advance settlement form</h2>
+        <div className="small muted">Printed from a cash advance (blank rows to fill by hand until it is settled) or from the expense claim that settles it. Shows Name, Position, Claim Date, Period, each item with its Invoice No, then Expenses Incurred, Advance Amount and Deposit / Withdraw.</div>
+        <div className="form-grid">
+          <label className="field">Title<input className="input" value={s.settleTitle} maxLength={60} onChange={(e) => set({ settleTitle: e.target.value })} /></label>
+          <label className="field">Paper
+            <select className="input" value={s.settlePaper} onChange={(e) => set({ settlePaper: e.target.value as 'Letter' | 'A4' })}>
+              <option value="Letter">Letter</option><option value="A4">A4</option>
+            </select>
+          </label>
+        </div>
+        <div className="field">Signatures (first three on the top row, the rest below)
+          <SignerList value={s.settleSigners} onChange={(v) => set({ settleSigners: v })} max={6} />
+        </div>
+        <div className="tiny muted">Approval levels follow Settings → Approval workflow (e.g. level 1 the manager, level 2 the finance check, level 3 the director).</div>
       </div>
 
       <div className="row" style={{ justifyContent: 'flex-end' }}>

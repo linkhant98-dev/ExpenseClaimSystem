@@ -14,7 +14,7 @@ type Row = Record<string, any>;
 const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
 
 export const CLAIM_SELECT = `
-  SELECT c.*, u.name AS user_name, u.department, a.name AS approver_name, d.name AS decided_by_name, p.name AS paid_by_name,
+  SELECT c.*, u.name AS user_name, u.department, u.position AS user_position, a.name AS approver_name, d.name AS decided_by_name, p.name AS paid_by_name,
          l1.name AS level1_by_name, f.name AS fund_name, ar.name AS approver_role_name, pm.name AS pay_method_name,
          (SELECT COALESCE(array_agg(ca.user_id), '{}') FROM claim_approvals ca WHERE ca.claim_id = c.id) AS approved_by,
          (SELECT count(*) FROM claim_items i WHERE i.claim_id = c.id) AS item_count,
@@ -31,7 +31,7 @@ export function rowToClaim(r: Row): Claim {
   return {
     kind: r.kind || 'claim', source: r.source || 'claim', advanceId: r.advance_id, advanceNo: r.advance_no || '', advanceTotal: r.advance_total ?? null,
     payAmount: r.pay_amount ?? null, neededBy: r.needed_by ?? null, settledAt: iso(r.settled_at),
-    id: r.id, claimNo: r.claim_no, userId: r.user_id, userName: r.user_name, department: r.department || '', title: r.title, notes: r.notes,
+    id: r.id, claimNo: r.claim_no, userId: r.user_id, userName: r.user_name, department: r.department || '', userPosition: r.user_position || '', title: r.title, notes: r.notes,
     status: r.status, approverId: r.approver_id, approverName: r.approver_name || '', total: r.total,
     submittedAt: iso(r.submitted_at), decidedAt: iso(r.decided_at), decidedByName: r.decided_by_name || '', decisionNote: r.decision_note,
     paidAt: iso(r.paid_at), paidByName: r.paid_by_name || '', payMethod: r.pay_method, payRef: r.pay_ref, fundId: r.fund_id, fundName: r.fund_name || '',
@@ -96,7 +96,7 @@ export async function getClaimFull(id: string, user: PublicUser) {
     if (st) c.settlement = { id: st.id, claimNo: st.claim_no, status: st.status, total: st.total, payAmount: st.pay_amount };
   }
   c.approvals = approvals.map((a) => ({ stage: a.stage, label: a.label, userName: a.user_name, note: a.note, at: iso(a.at)! }));
-  c.items = items.map((i) => ({ id: i.id, expenseDate: i.expense_date, categoryId: i.category_id, categoryName: i.category_name || '', projectId: i.project_id, projectName: i.project_name || '', description: i.description, amount: i.amount }));
+  c.items = items.map((i) => ({ id: i.id, expenseDate: i.expense_date, invoiceNo: i.invoice_no || '', qty: i.qty ?? 1, categoryId: i.category_id, categoryName: i.category_name || '', projectId: i.project_id, projectName: i.project_name || '', description: i.description, amount: i.amount }));
   c.attachments = atts.map((a) => ({ id: a.id, filename: a.filename, mime: a.mime, size: a.size, createdAt: iso(a.created_at)! }));
   c.events = events.map((e) => ({ id: e.id, userName: e.user_name, action: e.action, note: e.note, at: iso(e.at)! }));
   return { claim: c, actions: actionsFor(user, c) };
@@ -149,8 +149,8 @@ async function addEvent(db: Db, claimId: string, user: PublicUser | null, action
 async function writeItems(db: Db, claimId: string, items: ClaimItem[]) {
   await q('DELETE FROM claim_items WHERE claim_id = $1', [claimId], db);
   for (const [i, it] of items.entries()) {
-    await q('INSERT INTO claim_items (claim_id, expense_date, category_id, project_id, description, amount, sort) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      [claimId, it.expenseDate, it.categoryId || null, it.projectId || null, it.description.trim(), Math.round(it.amount * 100) / 100, i], db);
+    await q('INSERT INTO claim_items (claim_id, expense_date, category_id, project_id, description, amount, sort, invoice_no, qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [claimId, it.expenseDate, it.categoryId || null, it.projectId || null, it.description.trim(), Math.round(it.amount * 100) / 100, i, (it.invoiceNo ?? '').trim(), it.qty ?? 1], db);
   }
   await q('UPDATE claims SET total = COALESCE((SELECT sum(amount) FROM claim_items WHERE claim_id = $1), 0), updated_at = now() WHERE id = $1', [claimId], db);
 }

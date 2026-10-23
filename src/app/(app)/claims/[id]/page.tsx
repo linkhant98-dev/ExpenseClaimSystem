@@ -66,6 +66,7 @@ export default function ClaimPage() {
         </div>
         <div className="row wrap" style={{ gap: 10 }}>
           {c.status !== 'draft' && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/form`, `${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="download" /> {c.kind === 'advance' ? 'Advance form' : 'Claim form'} (PDF)</button>}
+          {c.status !== 'draft' && (c.kind === 'advance' || c.advanceId) && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/settlement-form`, `Advance-Settlement-${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="file" /> Settlement form (PDF)</button>}
           {c.status !== 'draft' && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/voucher`, `Voucher-${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="file" /> Voucher (PDF)</button>}
           <div className="num" style={{ fontSize: 24, fontWeight: 750 }}>{money(c.total)}</div>
         </div>
@@ -103,7 +104,7 @@ export default function ClaimPage() {
                   {c.items?.map((i) => (
                     <tr key={i.id}>
                       <td className="small" style={{ whiteSpace: 'nowrap' }}>{fmtDate(i.expenseDate)}</td>
-                      <td><div>{i.description}</div>{(i.categoryName || i.projectName) && <div className="tiny muted">{[i.categoryName, i.projectName && `Project: ${i.projectName}`].filter(Boolean).join(' · ')}</div>}</td>
+                      <td><div>{i.description}</div>{(i.categoryName || i.projectName || i.invoiceNo || (i.qty ?? 1) !== 1) && <div className="tiny muted">{[i.invoiceNo && `Inv ${i.invoiceNo}`, (i.qty ?? 1) !== 1 && `Qty ${i.qty}`, i.categoryName, i.projectName && `Project: ${i.projectName}`].filter(Boolean).join(' · ')}</div>}</td>
                       <td className="right num" style={{ fontWeight: 600 }}>{money(i.amount)}</td>
                     </tr>
                   ))}

@@ -43,6 +43,11 @@ const PEOPLE: Person[] = [
   { key: 'yin', username: 'yin', name: 'Yin Yin Nwe', dept: 'HR', role: 'employee', email: 'yin.nwe@demo.sunfix.test', manager: 'khin' },
 ];
 export const DEMO_PASSWORD = 'demo123';
+const POSITION: Record<string, string> = {
+  khin: 'Executive Director', thandar: 'Chief Accountant', nilar: 'Cashier', kyaw: 'Sales Manager', hla: 'Operations Manager', su: 'IT Manager',
+  aye: 'Sales Executive', min: 'Sales Executive', phyo: 'Senior Sales Executive', zaw: 'Site Engineer', naing: 'Site Supervisor', ei: 'IT Support Engineer',
+  may: 'Marketing Executive', yin: 'HR Officer',
+};
 
 /** What each department spends on: [category, description, min, max, merchant]. Amounts in MMK. */
 type Tpl = [string, string, number, number, string];
@@ -214,6 +219,7 @@ async function loadDemo(db: PoolClient) {
     ids[p.key] = r!.id;
   }
   for (const p of PEOPLE) if (p.manager) await q('UPDATE users SET approver_id = $2 WHERE id = $1', [ids[p.key], ids[p.manager]], db);
+  for (const p of PEOPLE) await q('UPDATE users SET position = $2 WHERE id = $1', [ids[p.key], POSITION[p.key] ?? ''], db);
   // Everyone gets a (made-up) signature, so the PDF claim forms show signed boxes.
   for (const [i, p] of PEOPLE.entries()) {
     await q(`INSERT INTO assets (key, mime, data) VALUES ($1, 'image/png', $2) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data`, [`sig:${ids[p.key]}`, signaturePng(9000 + i * 97)], db);
@@ -307,7 +313,7 @@ async function loadDemo(db: PoolClient) {
       [claimNo, ids[c.who.key], title, approverId, total, created], db);
     const id = cl!.id as string;
     for (const [i, it] of items.entries()) {
-      await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, amount, sort) VALUES ($1,$2,$3,$4,$5,$6)', [id, it.day, cats[it.cat] ?? null, it.desc, it.amount, i], db);
+      await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, amount, sort, invoice_no) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, it.day, cats[it.cat] ?? null, it.desc, it.amount, i, R() < 0.75 ? `INV-${100000 + Math.floor(R() * 900000)}` : ''], db);
     }
     const merchant = items[0].merchant;
     await q(`INSERT INTO attachments (claim_id, filename, mime, size, data, uploaded_by, created_at) VALUES ($1,$2,'application/pdf',$3,$4,$5,$6)`,
@@ -433,7 +439,7 @@ async function loadDemo(db: PoolClient) {
     const claimNo = await nextClaimNo(db, cCreated);
     const cl = (await one<Row>(`INSERT INTO claims (claim_no, user_id, title, notes, approver_id, total, advance_id, created_at, updated_at) VALUES ($1,$2,$3,'',$4,$5,$6,$7,$7) RETURNING id`,
       [claimNo, ids[who.key], `Settlement of ${advNo} – ${a.title.replace(/^Advance – /, '')}`, approver, total, adv, cCreated], db))!.id as string;
-    for (const [i, [cat, desc, amt]] of a.spend.entries()) await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, amount, sort) VALUES ($1,$2,$3,$4,$5,$6)', [cl, spentDay, cats[cat] ?? null, desc, amt, i], db);
+    for (const [i, [cat, desc, amt]] of a.spend.entries()) await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, amount, sort, invoice_no) VALUES ($1,$2,$3,$4,$5,$6,$7)', [cl, spentDay, cats[cat] ?? null, desc, amt, i, `INV-${100000 + Math.floor(R() * 900000)}`], db);
     await q(`INSERT INTO attachments (claim_id, filename, mime, size, data, uploaded_by, created_at) VALUES ($1,'receipts.pdf','application/pdf',0,$2,$3,$4)`, [cl, receiptPdf('Various merchants', claimNo, spentDay, a.spend.map((x) => [x[1], x[2]]), s.currency), ids[who.key], cCreated], db);
     await q(`UPDATE attachments SET size = length(data) WHERE claim_id = $1`, [cl], db);
     await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,$3,'Created','',$4), ($1,$2,$3,'Submitted','',$5)`, [cl, ids[who.key], who.name, cCreated, new Date(cCreated.getTime() + 1800e3)], db);

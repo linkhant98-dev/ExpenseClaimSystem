@@ -9,7 +9,7 @@ export type ClaimKind = 'claim' | 'advance';
 export type PayMethod = string;
 
 export interface PublicUser {
-  id: string; username: string; name: string; email: string; department: string; role: Role; roleName: string; permissions: Perm[];
+  id: string; username: string; name: string; email: string; department: string; position: string; role: Role; roleName: string; permissions: Perm[];
   approverId: string | null; approverName: string; telegramChatId: string; notifyEmail: boolean; notifyTelegram: boolean; notifyPush: boolean;
   defaultPw: boolean; active: boolean; lastLoginAt: string | null; hasSignature: boolean;
 }
@@ -53,18 +53,22 @@ export interface Settings {
   voucherSignatures: boolean;
   voucherQty: boolean;
   voucherPaper: 'A5' | 'A4';
+  /** The printed Advance Settlement Form. */
+  settleTitle: string;
+  settleSigners: VoucherSigner[];
+  settlePaper: 'Letter' | 'A4';
 }
 
 /** A signature place on the voucher and whose signature image goes there. */
-export type SignerWho = 'none' | 'claimant' | 'approver' | 'final' | 'cashier';
+export type SignerWho = 'none' | 'claimant' | 'approver' | 'final' | 'cashier' | 'level1' | 'level2' | 'level3';
 export interface VoucherSigner { label: string; who: SignerWho }
 
-export interface ClaimItem { id?: string; expenseDate: string; categoryId: string | null; categoryName?: string; projectId?: string | null; projectName?: string; description: string; amount: number }
+export interface ClaimItem { id?: string; expenseDate: string; invoiceNo?: string; categoryId: string | null; categoryName?: string; projectId?: string | null; projectName?: string; description: string; qty?: number; amount: number }
 export interface Attachment { id: string; filename: string; mime: string; size: number; createdAt: string }
 export interface ClaimEvent { id: number; userName: string; action: string; note: string; at: string }
 
 export interface Claim {
-  id: string; claimNo: string; userId: string; userName: string; department: string; title: string; notes: string;
+  id: string; claimNo: string; userId: string; userName: string; department: string; userPosition: string; title: string; notes: string;
   kind: ClaimKind; source: 'claim' | 'cashbook'; advanceId: string | null; advanceNo: string; advanceTotal: number | null; payAmount: number | null; neededBy: string | null; settledAt: string | null;
   status: ClaimStatus; approverId: string | null; approverName: string; total: number;
   submittedAt: string | null; decidedAt: string | null; decidedByName: string; decisionNote: string;

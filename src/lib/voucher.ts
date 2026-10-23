@@ -9,7 +9,7 @@ import { drawLetterhead, embedImage, letterheadLogo, pdfFonts } from './letterhe
 import { canSeeFund, getFund } from './petty';
 import { monthRange } from './cashbook';
 import { getSettings } from './settings';
-import type { PublicUser, Settings, SignerWho } from './types';
+import type { Claim, PublicUser, Settings, SignerWho } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -28,27 +28,36 @@ const PAPER = { A5: [595.28, 419.53], A4: [595.28, 841.89] } as const;
 async function voucherData(id: string): Promise<VoucherData> {
   const c = await getClaim(id);
   const raw = (await one<Row>('SELECT user_id, paid_by FROM claims WHERE id = $1', [id]))!;
-  const items = await q<Row>('SELECT description, amount FROM claim_items WHERE claim_id = $1 ORDER BY sort, expense_date', [id]);
+  const items = await q<Row>('SELECT description, qty, amount FROM claim_items WHERE claim_id = $1 ORDER BY sort, expense_date', [id]);
   const approvals = await q<Row>('SELECT stage, user_id, user_name, at FROM claim_approvals WHERE claim_id = $1 ORDER BY stage, at', [id]);
   const lines = c.kind === 'advance'
     ? [{ particular: `Cash advance - ${c.title}`, qty: '1', amount: c.total }]
-    : items.map((i) => ({ particular: i.description, qty: '1', amount: i.amount }));
+    : items.map((i) => ({ particular: i.description, qty: fmtQty(i.qty), amount: i.amount }));
   let total = c.total;
   if (c.kind === 'claim' && c.advanceId && c.advanceTotal !== null) {
     lines.push({ particular: `Less: cash advance ${c.advanceNo}`, qty: '', amount: -c.advanceTotal });
     total = c.total - c.advanceTotal;
   }
-  const at = (a?: Row) => (a ? { userId: a.user_id, name: a.user_name, date: a.at instanceof Date ? a.at.toISOString() : a.at } : undefined);
-  const levels = c.stages.length;
   return {
     no: c.claimNo, name: c.userName, date: c.paidAt || c.decidedAt || c.submittedAt || c.createdAt, lines, total,
-    signers: {
-      claimant: { userId: raw.user_id, name: c.userName, date: c.submittedAt },
-      // With one approval level that person is the final approver; "approver" is the first of two or more levels.
-      approver: levels > 1 ? at(approvals.find((a) => a.stage === 0)) : undefined,
-      final: at(approvals.filter((a) => a.stage === Math.max(0, levels - 1)).at(-1)),
-      cashier: c.paidAt ? { userId: raw.paid_by, name: c.paidByName, date: c.paidAt } : undefined,
-    },
+    signers: signersOf(c, raw, approvals),
+  };
+}
+
+export const fmtQty = (n: unknown) => { const v = Number(n ?? 1); return Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '1'; };
+
+/** Who signed what on a claim: the employee, each approval level, and whoever paid it. */
+export function signersOf(c: Claim, raw: Row, approvals: Row[]): VoucherData['signers'] {
+  const at = (a?: Row) => (a ? { userId: a.user_id, name: a.user_name, date: a.at instanceof Date ? a.at.toISOString() : a.at } : undefined);
+  const level = (n: number) => at(approvals.filter((a) => a.stage === n).at(-1));
+  const levels = c.stages.length;
+  return {
+    claimant: { userId: raw.user_id, name: c.userName, date: c.submittedAt },
+    // With one approval level that person is the final approver; "approver" is the first of two or more levels.
+    approver: levels > 1 ? level(0) : undefined,
+    final: level(Math.max(0, levels - 1)),
+    level1: level(0), level2: level(1), level3: level(2),
+    cashier: c.paidAt ? { userId: raw.paid_by, name: c.paidByName, date: c.paidAt } : undefined,
   };
 }
 

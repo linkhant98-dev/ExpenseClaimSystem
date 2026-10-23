@@ -148,7 +148,7 @@ function Users() {
           <tbody>
             {data.users.map((u) => (
               <tr key={u.id} style={{ opacity: u.active ? 1 : .5 }} className="click" onClick={() => setEdit(u)}>
-                <td><div className="row"><div className="avatar">{initials(u.name)}</div><div><div style={{ fontWeight: 600 }}>{u.name}</div><div className="tiny muted">@{u.username}{u.department ? ` · ${u.department}` : ''}<span className="show-sm"> · {u.roleName}</span></div></div></div></td>
+                <td><div className="row"><div className="avatar">{initials(u.name)}</div><div><div style={{ fontWeight: 600 }}>{u.name}</div><div className="tiny muted">@{u.username}{u.position ? ` · ${u.position}` : ''}{u.department ? ` · ${u.department}` : ''}<span className="show-sm"> · {u.roleName}</span></div></div></div></td>
                 <td className="hide-sm"><span className="badge t-blue">{u.roleName}</span></td>
                 <td className="hide-sm small">{u.approverName || <span className="muted">Approval team</span>}</td>
                 <td className="hide-sm small">{[u.email && 'Email', u.telegramChatId && 'Telegram'].filter(Boolean).join(' · ') || <span className="muted">—</span>}</td>
@@ -167,7 +167,7 @@ function Users() {
 function UserDialog({ user, all, roles, onClose, onSaved }: { user: PublicUser | null; all: PublicUser[]; roles: RoleDef[]; onClose: () => void; onSaved: () => void }) {
   const { toast } = useApp();
   const [f, setF] = useState({
-    username: user?.username ?? '', name: user?.name ?? '', email: user?.email ?? '', department: user?.department ?? '',
+    username: user?.username ?? '', name: user?.name ?? '', email: user?.email ?? '', department: user?.department ?? '', position: user?.position ?? '',
     role: (user?.role ?? 'employee') as Role, approverId: user?.approverId ?? '', telegramChatId: user?.telegramChatId ?? '', active: user?.active ?? true, password: '',
   });
   const [err, setErr] = useState('');
@@ -199,6 +199,7 @@ function UserDialog({ user, all, roles, onClose, onSaved }: { user: PublicUser |
               {f.department && !depts.some((d) => d.name === f.department) && <option value={f.department}>{f.department}</option>}
             </select>
           </label>
+          <label className="field">Position<input className="input" value={f.position} maxLength={100} onChange={(e) => set({ position: e.target.value })} placeholder="e.g. Site Engineer" /></label>
           <label className="field">Role
             <select className="input" value={f.role} onChange={(e) => set({ role: e.target.value as Role })}>
               {roles.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}

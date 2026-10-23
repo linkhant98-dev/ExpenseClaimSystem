@@ -29,6 +29,10 @@ export const DEFAULT_SETTINGS: Settings = {
   voucherSignatures: true,
   voucherQty: true,
   voucherPaper: 'A5',
+  settleTitle: 'Advance Settlement Form',
+  settleSigners: [{ label: 'Cashier', who: 'cashier' }, { label: 'Advance Settle Person', who: 'claimant' }, { label: 'Manager', who: 'level1' },
+    { label: 'Executive Director', who: 'level3' }, { label: 'Chief Accountant', who: 'level2' }],
+  settlePaper: 'Letter',
 };
 
 /** Categories as in the "Categories of expense" sheet of the cash book: [group, category]. */

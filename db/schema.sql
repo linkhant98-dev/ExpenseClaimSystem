@@ -278,3 +278,8 @@ CREATE TABLE IF NOT EXISTS notify_log (
   error text NOT NULL DEFAULT '',
   at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Advance Settlement Form: the person's position, and an invoice number and quantity on each expense line.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS position text NOT NULL DEFAULT '';
+ALTER TABLE claim_items ADD COLUMN IF NOT EXISTS invoice_no text NOT NULL DEFAULT '';
+ALTER TABLE claim_items ADD COLUMN IF NOT EXISTS qty numeric(12,2) NOT NULL DEFAULT 1;

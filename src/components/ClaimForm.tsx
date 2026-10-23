@@ -8,9 +8,9 @@ import { api, today } from '@/lib/client';
 import type { Attachment, Claim } from '@/lib/types';
 
 interface Approver { id: string; name: string; role: string }
-interface Row { key: string; expenseDate: string; categoryId: string; projectId: string; description: string; amount: string }
+interface Row { key: string; expenseDate: string; invoiceNo: string; categoryId: string; projectId: string; description: string; qty: string; amount: string }
 
-const blank = (): Row => ({ key: Math.random().toString(36).slice(2), expenseDate: today(), categoryId: '', projectId: '', description: '', amount: '' });
+const blank = (): Row => ({ key: Math.random().toString(36).slice(2), expenseDate: today(), invoiceNo: '', categoryId: '', projectId: '', description: '', qty: '1', amount: '' });
 
 /** Create or edit a claim. Files picked before the claim exists are uploaded right after it is saved. */
 export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; onSaved?: () => void; settleAdvance?: string }) {
@@ -20,7 +20,7 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
   const [notes, setNotes] = useState(claim?.notes ?? '');
   const [approverId, setApproverId] = useState<string>(claim ? claim.approverId ?? '' : user.approverId ?? '');
   const [rows, setRows] = useState<Row[]>(claim?.items?.length
-    ? claim.items.map((i) => ({ key: i.id!, expenseDate: i.expenseDate, categoryId: i.categoryId ?? '', projectId: i.projectId ?? '', description: i.description, amount: String(i.amount) }))
+    ? claim.items.map((i) => ({ key: i.id!, expenseDate: i.expenseDate, invoiceNo: i.invoiceNo ?? '', categoryId: i.categoryId ?? '', projectId: i.projectId ?? '', description: i.description, qty: String(i.qty ?? 1), amount: String(i.amount) }))
     : [blank()]);
   const { cats, projects } = useLists();
   const [approvers, setApprovers] = useState<Approver[]>([]);
@@ -51,7 +51,7 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
   const save = async (submit: boolean) => {
     setError('');
     const items = rows.filter((r) => r.description.trim() || r.amount).map((r) => ({
-      expenseDate: r.expenseDate, categoryId: r.categoryId || null, projectId: r.projectId || null, description: r.description.trim(), amount: Math.round((parseFloat(r.amount) || 0) * 100) / 100,
+      expenseDate: r.expenseDate, invoiceNo: r.invoiceNo.trim(), categoryId: r.categoryId || null, projectId: r.projectId || null, description: r.description.trim(), qty: parseFloat(r.qty) > 0 ? parseFloat(r.qty) : 1, amount: Math.round((parseFloat(r.amount) || 0) * 100) / 100,
     }));
     if (!title.trim()) return setError('Give the claim a title, e.g. "Yangon client visit".');
     if (items.some((i) => !i.description)) return setError('Every item needs a description.');
@@ -115,17 +115,19 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
             <div className="alert info small">Settles advance <b>{adv.claimNo}</b> ({money(adv.total)}). {total > adv.total ? <>The company will pay you the difference: <b>{money(total - adv.total)}</b>.</> : total < adv.total ? <>You will return the unused part: <b>{money(adv.total - total)}</b>.</> : <>Expenses equal the advance; nothing to pay or return.</>}</div>
           </div>
         )}
-        <div className="card-pad stack-sm">
+        <div className="card-pad stack-sm items">
           <div className="item-row item-head tiny muted" style={{ fontWeight: 650, textTransform: 'uppercase', letterSpacing: '.04em' }}>
-            <span>Date</span><span>Category</span><span>Project</span><span>Description</span><span>Amount ({settings.currency})</span><span />
+            <span>Date</span><span>Invoice No</span><span>Category</span><span>Project</span><span>Description</span><span>Qty</span><span>Amount ({settings.currency})</span><span />
           </div>
           {rows.map((r) => (
             <div key={r.key} className="item-row">
               <input className="input" type="date" value={r.expenseDate} onChange={(e) => set(r.key, { expenseDate: e.target.value })} aria-label="Date" max={today()} />
+              <input className="input" value={r.invoiceNo} onChange={(e) => set(r.key, { invoiceNo: e.target.value })} placeholder="Invoice no" aria-label="Invoice No" maxLength={60} />
               <CategorySelect cats={cats} value={r.categoryId} onChange={(v) => set(r.key, { categoryId: v })} />
               <ProjectSelect projects={projects} value={r.projectId} onChange={(v) => set(r.key, { projectId: v })} />
               <input className="input desc" value={r.description} onChange={(e) => set(r.key, { description: e.target.value })} placeholder="What was it for?" aria-label="Description" maxLength={500} />
-              <input className="input num right" inputMode="decimal" value={r.amount} onChange={(e) => set(r.key, { amount: e.target.value.replace(/[^\d.]/g, '') })} placeholder="0" aria-label="Amount" />
+              <div className="cell" data-label="Qty"><input className="input num right" inputMode="decimal" value={r.qty} onChange={(e) => set(r.key, { qty: e.target.value.replace(/[^\d.]/g, '') })} placeholder="Qty" aria-label="Qty" /></div>
+              <div className="cell" data-label={`Amount (${settings.currency})`}><input className="input num right" inputMode="decimal" value={r.amount} onChange={(e) => set(r.key, { amount: e.target.value.replace(/[^\d.]/g, '') })} placeholder="0" aria-label="Amount" /></div>
               <button type="button" className="btn ghost icon danger rm" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [blank()]))} aria-label="Remove item"><Icon name="trash" /></button>
             </div>
           ))}
