@@ -17,14 +17,14 @@ export async function listApprovers() {
 }
 
 export interface UserIn {
-  username: string; name: string; email: string; department: string; role: Role; approverId: string | null;
+  username: string; name: string; email: string; department: string; position?: string; role: Role; approverId: string | null;
   telegramChatId: string; active: boolean; password?: string;
 }
 
 export async function saveUser(b: UserIn, id?: string): Promise<PublicUser> {
   if (id && b.approverId === id) throw new HttpError(400, 'self_approver', 'A person cannot be their own approver.');
   const username = b.username.trim().toLowerCase();
-  const vals = [username, b.name.trim(), b.email.trim(), b.department.trim(), b.role, b.approverId || null, b.telegramChatId.trim(), b.active];
+  const vals = [username, b.name.trim(), b.email.trim(), b.department.trim(), b.role, b.approverId || null, b.telegramChatId.trim(), b.active, (b.position ?? '').trim()];
   if (!(await roleExists(b.role))) throw new HttpError(400, 'bad_role', 'That role does not exist.');
   return tx(async (db) => {
     // A department typed for someone joins the department list.
@@ -36,14 +36,14 @@ export async function saveUser(b: UserIn, id?: string): Promise<PublicUser> {
         const me = await one<UserRow>('SELECT role FROM users WHERE id = $1', [id], db);
         if (me?.role === 'admin' && admins!.n === 0) throw new HttpError(400, 'last_admin', 'Keep at least one active admin.');
       }
-      const r = await one('UPDATE users SET username=$1, name=$2, email=$3, department=$4, role=$5, approver_id=$6, telegram_chat_id=$7, active=$8 WHERE id=$9 RETURNING id', [...vals, id], db);
+      const r = await one('UPDATE users SET username=$1, name=$2, email=$3, department=$4, role=$5, approver_id=$6, telegram_chat_id=$7, active=$8, position=$9 WHERE id=$10 RETURNING id', [...vals, id], db);
       if (!r) throw new HttpError(404, 'not_found', 'User not found.');
       if (b.password) await q('UPDATE users SET password_hash = $2, default_pw = true, failed_count = 0, locked_until = NULL WHERE id = $1', [id, await hashSecret(b.password)], db);
       if (!b.active) await q('DELETE FROM sessions WHERE user_id = $1', [id], db);
     } else {
       if (!b.password || b.password.length < 6) throw new HttpError(400, 'password', 'Give a starting password of at least 6 characters.');
-      const r = await one<{ id: string }>(`INSERT INTO users (username, name, email, department, role, approver_id, telegram_chat_id, active, password_hash, default_pw)
-                                           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true) RETURNING id`, [...vals, await hashSecret(b.password)], db);
+      const r = await one<{ id: string }>(`INSERT INTO users (username, name, email, department, role, approver_id, telegram_chat_id, active, position, password_hash, default_pw)
+                                           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true) RETURNING id`, [...vals, await hashSecret(b.password)], db);
       uid = r!.id;
     }
     return toPublicUser((await one<UserRow>(`${USER_SELECT} WHERE u.id = $1`, [uid], db))!);
@@ -66,16 +66,17 @@ export async function changePassword(user: PublicUser, current: string, next: st
 }
 
 export async function listCategories(all = false) {
-  return (await q(`SELECT id, name, yearly_budget, active, sort FROM categories ${all ? '' : 'WHERE active'} ORDER BY sort, name`))
-    .map((r) => ({ id: r.id as string, name: r.name as string, yearlyBudget: r.yearly_budget as number | null, active: r.active as boolean, sort: r.sort as number }));
+  return (await q(`SELECT id, name, group_name, yearly_budget, active, sort FROM categories ${all ? '' : 'WHERE active'} ORDER BY sort, name`))
+    .map((r) => ({ id: r.id as string, name: r.name as string, group: (r.group_name || r.name) as string, yearlyBudget: r.yearly_budget as number | null, active: r.active as boolean, sort: r.sort as number }));
 }
 
-export async function saveCategory(b: { name: string; yearlyBudget: number | null; active: boolean }, id?: string) {
+export async function saveCategory(b: { name: string; group: string; yearlyBudget: number | null; active: boolean }, id?: string) {
+  const group = b.group.trim() || b.name.trim();
   if (id) {
-    const r = await one('UPDATE categories SET name=$2, yearly_budget=$3, active=$4 WHERE id=$1 RETURNING id', [id, b.name.trim(), b.yearlyBudget, b.active]);
+    const r = await one('UPDATE categories SET name=$2, yearly_budget=$3, active=$4, group_name=$5 WHERE id=$1 RETURNING id', [id, b.name.trim(), b.yearlyBudget, b.active, group]);
     if (!r) throw new HttpError(404, 'not_found', 'Category not found.');
   } else {
-    await q('INSERT INTO categories (name, yearly_budget, active, sort) VALUES ($1,$2,$3,(SELECT COALESCE(max(sort),0)+1 FROM categories))', [b.name.trim(), b.yearlyBudget, b.active]);
+    await q('INSERT INTO categories (name, yearly_budget, active, group_name, sort) VALUES ($1,$2,$3,$4,(SELECT COALESCE(max(sort),0)+1 FROM categories))', [b.name.trim(), b.yearlyBudget, b.active, group]);
   }
 }
 
@@ -102,5 +103,6 @@ export async function deleteOwnAccount(user: PublicUser, password: string) {
                password_hash = $2 WHERE id = $1`, [user.id, await hashSecret(randomBytes(24).toString('hex'))], db);
     await q('DELETE FROM sessions WHERE user_id = $1', [user.id], db);
     await q('DELETE FROM push_tokens WHERE user_id = $1', [user.id], db);
+    await q('DELETE FROM assets WHERE key = $1', [`sig:${user.id}`], db);
   });
 }

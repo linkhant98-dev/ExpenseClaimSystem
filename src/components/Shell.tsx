@@ -1,31 +1,45 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { AppProvider, Icon, initials, useApp } from './ui';
 import { api } from '@/lib/client';
 import { logoUrl } from '@/lib/theme';
 import { forgetPushToken } from '@/lib/native';
 import { NativeBridge } from './NativeBridge';
+import { ThemeToggle } from './ThemeToggle';
 import type { PublicUser, Settings } from '@/lib/types';
 import type { Perm } from '@/lib/perms';
 
-export interface NavFlags { custodian: boolean }
+export interface NavFlags { custodian: boolean; projectManager: boolean }
+const FlagsCtx = createContext<NavFlags>({ custodian: false, projectManager: false });
+/** What the menu knows about you beyond permissions (keeps a fund, manages a project). */
+export const useNavFlags = () => useContext(FlagsCtx);
+
+/** Hide or show the desktop side menu; remembered on this device. */
+function setNavHidden(hidden: boolean) {
+  if (hidden) document.documentElement.dataset.nav = 'hidden'; else delete document.documentElement.dataset.nav;
+  try { if (hidden) localStorage.setItem('ec.nav', 'hidden'); else localStorage.removeItem('ec.nav'); } catch { /* private mode: just this visit */ }
+}
 
 const has = (u: PublicUser, ...p: Perm[]) => p.some((x) => u.permissions.includes(x));
 export const canApproveAny = (u: PublicUser) => has(u, 'claim.approve', 'claim.approve_final', 'claim.approve_any');
 export const canSettings = (u: PublicUser) => has(u, 'settings.manage', 'user.manage', 'role.manage', 'category.manage');
+export const canProjects = (u: PublicUser, flags: NavFlags) => flags.projectManager || has(u, 'project.manage', 'report.view_all');
 export const canPetty = (u: PublicUser, flags: NavFlags) => flags.custodian || has(u, 'petty.view', 'petty.manage', 'claim.pay');
 
 export function navItems(user: PublicUser, flags: NavFlags) {
   return [
     { href: '/', label: 'Dashboard', icon: 'home' },
     ...(has(user, 'claim.create') ? [{ href: '/claims', label: 'My claims', icon: 'receipt' }] : []),
+    ...(has(user, 'advance.request', 'claim.view_all', 'claim.pay') ? [{ href: '/advances', label: 'Cash advances', icon: 'wallet' }] : []),
     ...(canApproveAny(user) ? [{ href: '/approvals', label: 'Approvals', icon: 'inbox', badge: true }] : []),
     ...(has(user, 'claim.view_all', 'claim.approve_any') ? [{ href: '/claims/all', label: 'All claims', icon: 'file' }]
       : has(user, 'claim.pay') ? [{ href: '/claims/all?status=approved', label: 'To pay', icon: 'file' }] : []),
     ...(canPetty(user, flags) ? [{ href: '/petty-cash', label: 'Petty cash', icon: 'wallet' }] : []),
+    ...(canProjects(user, flags) ? [{ href: '/projects', label: 'Projects', icon: 'folder' }] : []),
     { href: '/reports', label: 'Reports', icon: 'chart' },
+    ...(user.role === 'admin' ? [{ href: '/demo', label: 'Demo data', icon: 'file' }] : []),
     ...(canSettings(user) ? [{ href: '/settings', label: 'Settings', icon: 'gear' }] : []),
     { href: '/profile', label: 'Profile', icon: 'user' },
   ];
@@ -57,7 +71,9 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
 
   return (
     <div className="shell">
+      <button className="nav-show btn icon" onClick={() => setNavHidden(false)} title="Show menu" aria-label="Show menu"><Icon name="menu" /></button>
       <aside className="sidebar">
+        <button className="nav-hide btn ghost icon sm" onClick={() => setNavHidden(true)} title="Hide menu" aria-label="Hide menu"><Icon name="chevronLeft" /></button>
         <div className="brand" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
           <img src={logoUrl(settings)} className="logo" alt={settings.companyName} />
           <div className="eyebrow" style={{ fontSize: 10.5 }}>{settings.appName}</div>
@@ -72,6 +88,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
           ))}
         </nav>
         <div className="spacer" />
+        <div style={{ padding: '0 4px 10px' }}><ThemeToggle /></div>
         <div className="me row">
           <div className="avatar">{initials(user.name)}</div>
           <div className="grow"><div className="ellipsis" style={{ fontWeight: 600 }}>{user.name}</div><div className="muted tiny">{user.roleName}</div></div>
@@ -81,6 +98,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
       <div className="main">
         <header className="topbar">
           <div className="brand grow" style={{ gap: 10 }}><img src={logoUrl(settings)} className="logo logo-sm" alt={settings.companyName} /><span className="eyebrow ellipsis" style={{ fontSize: 10 }}>{settings.appName}</span></div>
+          <ThemeToggle />
           <Link href="/profile" className="avatar" aria-label="Profile">{initials(user.name)}</Link>
         </header>
         {user.defaultPw && (
@@ -94,7 +112,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
         {tabs.map((t) => t.big ? (
           <Link key={t.href} href={t.href} className="tab-new" aria-label="New claim"><span><Icon name="plus" /></span></Link>
         ) : (
-          <Link key={t.href} href={t.href} className={`tab${isActive(path, t.href) || (t.href === '/more' && ['/petty-cash', '/settings', '/profile', '/claims/all', ...(canApproveAny(user) ? ['/reports'] : [])].some((p) => path.startsWith(p))) ? ' active' : ''}`}>
+          <Link key={t.href} href={t.href} className={`tab${isActive(path, t.href) || (t.href === '/more' && ['/petty-cash', '/advances', '/demo', '/settings', '/profile', '/claims/all', ...(canApproveAny(user) ? ['/reports'] : [])].some((p) => path.startsWith(p))) ? ' active' : ''}`}>
             <Icon name={t.icon} />{t.label}{t.badge && pending > 0 && <span className="nav-badge">{pending}</span>}
           </Link>
         ))}
@@ -104,5 +122,5 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
 }
 
 export function Shell({ user, settings, flags, children }: { user: PublicUser; settings: Settings; flags: NavFlags; children: ReactNode }) {
-  return <AppProvider user={user} settings={settings}><Frame flags={flags}>{children}</Frame><NativeBridge /></AppProvider>;
+  return <AppProvider user={user} settings={settings}><FlagsCtx.Provider value={flags}><Frame flags={flags}>{children}</Frame></FlagsCtx.Provider><NativeBridge /></AppProvider>;
 }

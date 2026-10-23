@@ -1,8 +1,10 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
-/* The iOS and Android apps load the live Vercel site, so every deploy updates the apps too (no store re-release needed
-   for normal changes). Set CAP_SERVER_URL to your production URL before `npx cap sync`. */
-const url = process.env.CAP_SERVER_URL || 'https://expense-claim.vercel.app';
+/* The iOS and Android apps load the live Vercel site: sign-in, the API and every screen come from there, so each deploy
+   updates the apps too (no store re-release needed for normal changes). CAP_SERVER_URL overrides it, e.g.
+   http://localhost:3000 to try a local dev server in the simulator. */
+export const PRODUCTION_URL = 'https://expense-claim-system-ten.vercel.app';
+const url = process.env.CAP_SERVER_URL || PRODUCTION_URL;
 
 const config: CapacitorConfig = {
   appId: 'com.company.expenseclaims',

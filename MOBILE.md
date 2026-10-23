@@ -17,12 +17,17 @@ Inside the apps, **Take photo** uses the camera for receipts. Excel and ZIP down
 
 ## 1. Point the apps at your live site
 
-In `capacitor.config.ts`, set `url` (or the `CAP_SERVER_URL` environment variable) to your production address, and change `appId` to your own, e.g. `com.yourcompany.expenses`. The bundle ID must be unique in the App Store and Google Play, and **cannot change after the first release**.
+The apps open the live site **https://expense-claim-system-ten.vercel.app** (set as `PRODUCTION_URL` in `capacitor.config.ts`). Sign-in, the API and every screen come from there, so each Vercel deploy updates the apps without a new store release. If the site moves to another address (for example a custom domain), change `PRODUCTION_URL` and run `npx cap sync` again.
+
+To try the apps against a local dev server instead, set `CAP_SERVER_URL` before syncing:
 
 ```bash
 npm install
-export CAP_SERVER_URL=https://your-app.vercel.app
+CAP_SERVER_URL=http://localhost:3000 npx cap sync   # local testing only
+npx cap sync                                       # back to the live Vercel site
 ```
+
+Change `appId` to your own before the first store release, e.g. `com.yourcompany.expenses`. The bundle ID must be unique in the App Store and Google Play, and **cannot change after the first release**.
 
 ## 2. iOS (branch `mobile-IOS`)
 

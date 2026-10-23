@@ -12,5 +12,6 @@ export function readFilter(req: Request): ReportFilter {
     from, to,
     year: Number(sp.get('year')) || new Date().getFullYear(), month: month >= 1 && month <= 12 ? month : undefined, basis,
     userId: sp.get('userId') || undefined, categoryId: sp.get('categoryId') || undefined,
+    projectId: sp.get('projectId') || undefined,
   };
 }

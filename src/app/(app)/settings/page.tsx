@@ -1,14 +1,19 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Icon, Loading, Modal, initials, useApp, useLoad } from '@/components/ui';
 import { api, fmtDateTime } from '@/lib/client';
 import { ReceiptExport } from '@/components/ReceiptExport';
 import { Integrations } from '@/components/settings/Integrations';
 import { Branding } from '@/components/settings/Branding';
+import { Letterhead } from '@/components/settings/Letterhead';
 import { Lists } from '@/components/settings/Lists';
 import { Workflow } from '@/components/settings/Workflow';
+import { DemoData } from '@/components/settings/DemoData';
 import type { PublicUser, Role, Settings } from '@/lib/types';
-import type { Perm, RoleDef } from '@/lib/perms';
+import { PERMISSIONS, type Perm, type RoleDef } from '@/lib/perms';
+
+const PERM_LABEL: Record<string, string> = Object.fromEntries(PERMISSIONS.map((p) => [p.key, p.label]));
 
 type PermInfo = { key: Perm; group: string; label: string; hint?: string };
 const loadRoles = () => api<{ roles: RoleDef[]; permissions: PermInfo[] }>('roles');
@@ -16,13 +21,13 @@ const loadRoles = () => api<{ roles: RoleDef[]; permissions: PermInfo[] }>('role
 export default function SettingsPage() {
   const { can } = useApp();
   const tabs = [
-    ...(can('settings.manage') ? [['general', 'General & alerts'], ['branding', 'Branding'], ['integrations', 'Integrations'], ['workflow', 'Approval workflow']] : []),
+    ...(can('settings.manage') ? [['general', 'General & alerts'], ['branding', 'Branding'], ['letterhead', 'Letterhead & forms'], ['integrations', 'Integrations'], ['workflow', 'Approval workflow']] : []),
     ...(can('user.manage') ? [['users', 'People']] : []),
     ...(can('role.manage') ? [['roles', 'Roles & permissions']] : []),
     ...(can('settings.manage') || can('user.manage') ? [['lists', 'Lists']] : []),
     ...(can('category.manage') ? [['categories', 'Categories']] : []),
     ...(can('report.view_all') ? [['receipts', 'Download receipts']] : []),
-    ...(can('settings.manage') ? [['log', 'Alert log']] : []),
+    ...(can('settings.manage') ? [['log', 'Alert log'], ['demo', 'Demo data']] : []),
   ];
   // Remember the tab in the address (#workflow), so a reload or a shared link opens it again.
   const [tab, setTabState] = useState(tabs[0]?.[0] ?? '');
@@ -32,9 +37,10 @@ export default function SettingsPage() {
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}><div><h1>Settings</h1><div className="muted small">Company, branding, integrations, people, approval workflow and lists</div></div></div>
       {tabs.length === 0 && <div className="alert warn">Your role has no settings permissions.</div>}
-      <div className="seg">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <div className="seg seg-wrap">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'general' && <General />}
       {tab === 'branding' && <Branding />}
+      {tab === 'letterhead' && <Letterhead />}
       {tab === 'integrations' && <Integrations />}
       {tab === 'workflow' && <Workflow />}
       {tab === 'lists' && <Lists />}
@@ -43,6 +49,7 @@ export default function SettingsPage() {
       {tab === 'categories' && <Categories />}
       {tab === 'receipts' && <ReceiptExport />}
       {tab === 'log' && <Log />}
+      {tab === 'demo' && <DemoData />}
     </div>
   );
 }
@@ -138,14 +145,15 @@ function Users() {
       <div className="card-head"><h2>People</h2><button className="btn primary sm" onClick={() => setEdit('new')}><Icon name="plus" /> Add person</button></div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Name</th><th className="hide-sm">Role</th><th className="hide-sm">Approver</th><th className="hide-sm">Alerts</th><th /></tr></thead>
+          <thead><tr><th>Name</th><th className="hide-sm">Role</th><th className="hide-sm">Approver</th><th className="hide-sm">Alerts</th><th className="hide-sm">Signature</th><th /></tr></thead>
           <tbody>
             {data.users.map((u) => (
               <tr key={u.id} style={{ opacity: u.active ? 1 : .5 }} className="click" onClick={() => setEdit(u)}>
-                <td><div className="row"><div className="avatar">{initials(u.name)}</div><div><div style={{ fontWeight: 600 }}>{u.name}</div><div className="tiny muted">@{u.username}{u.department ? ` · ${u.department}` : ''}<span className="show-sm"> · {u.roleName}</span></div></div></div></td>
+                <td><div className="row"><div className="avatar">{initials(u.name)}</div><div><div style={{ fontWeight: 600 }}>{u.name}</div><div className="tiny muted">@{u.username}{u.position ? ` · ${u.position}` : ''}{u.department ? ` · ${u.department}` : ''}<span className="show-sm"> · {u.roleName}</span></div></div></div></td>
                 <td className="hide-sm"><span className="badge t-blue">{u.roleName}</span></td>
                 <td className="hide-sm small">{u.approverName || <span className="muted">Approval team</span>}</td>
                 <td className="hide-sm small">{[u.email && 'Email', u.telegramChatId && 'Telegram'].filter(Boolean).join(' · ') || <span className="muted">—</span>}</td>
+                <td className="hide-sm small">{u.hasSignature ? <span className="badge t-green">Yes</span> : <span className="muted">—</span>}</td>
                 <td className="right">{!u.active && <span className="badge t-gray">Inactive</span>}</td>
               </tr>
             ))}
@@ -160,7 +168,7 @@ function Users() {
 function UserDialog({ user, all, roles, onClose, onSaved }: { user: PublicUser | null; all: PublicUser[]; roles: RoleDef[]; onClose: () => void; onSaved: () => void }) {
   const { toast } = useApp();
   const [f, setF] = useState({
-    username: user?.username ?? '', name: user?.name ?? '', email: user?.email ?? '', department: user?.department ?? '',
+    username: user?.username ?? '', name: user?.name ?? '', email: user?.email ?? '', department: user?.department ?? '', position: user?.position ?? '',
     role: (user?.role ?? 'employee') as Role, approverId: user?.approverId ?? '', telegramChatId: user?.telegramChatId ?? '', active: user?.active ?? true, password: '',
   });
   const [err, setErr] = useState('');
@@ -192,6 +200,7 @@ function UserDialog({ user, all, roles, onClose, onSaved }: { user: PublicUser |
               {f.department && !depts.some((d) => d.name === f.department) && <option value={f.department}>{f.department}</option>}
             </select>
           </label>
+          <label className="field">Position<input className="input" value={f.position} maxLength={100} onChange={(e) => set({ position: e.target.value })} placeholder="e.g. Site Engineer" /></label>
           <label className="field">Role
             <select className="input" value={f.role} onChange={(e) => set({ role: e.target.value as Role })}>
               {roles.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
@@ -207,6 +216,17 @@ function UserDialog({ user, all, roles, onClose, onSaved }: { user: PublicUser |
           <label className="field">Telegram chat ID<input className="input" value={f.telegramChatId} onChange={(e) => set({ telegramChatId: e.target.value })} placeholder="They can connect it from their profile" /></label>
           <label className="field">{user ? 'Reset password (leave blank to keep)' : 'Starting password'}<input className="input" type="text" value={f.password} onChange={(e) => set({ password: e.target.value })} autoComplete="new-password" /></label>
         </div>
+        {picked && (
+          <div className="stack-sm">
+            <div className="tiny muted" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em' }}>What “{picked.name}” can do</div>
+            <div className="row wrap" style={{ gap: 4 }}>
+              {picked.key === 'admin' ? <span className="badge t-green">Everything</span>
+                : picked.permissions.length === 0 ? <span className="small muted">Nothing yet. Edit the role in Roles &amp; permissions.</span>
+                : picked.permissions.map((p) => <span key={p} className="badge t-blue" style={{ fontWeight: 550 }}>{PERM_LABEL[p] ?? p}</span>)}
+            </div>
+            <div className="tiny muted">To change this, edit the role in <b>Settings → Roles &amp; permissions</b> (it changes everyone with that role).</div>
+          </div>
+        )}
         {user && <label className="check"><input type="checkbox" checked={f.active} onChange={(e) => set({ active: e.target.checked })} /> Active (can sign in)</label>}
         {user?.lastLoginAt && <div className="tiny muted">Last sign-in {fmtDateTime(user.lastLoginAt)}</div>}
       </div>
@@ -321,34 +341,51 @@ function RoleDialog({ role, perms, onClose, onSaved }: { role: RoleDef | null; p
   );
 }
 
+type CatRow = { id: string; name: string; group: string; yearlyBudget: number | null; active: boolean; sort?: number };
+/** Categories sit under a group, like the cash book's "Categories of expense" (Office Accessories › Office Supply). */
 function Categories() {
   const { money, toast } = useApp();
-  const { data, setData } = useLoad(() => api<{ categories: { id: string; name: string; yearlyBudget: number | null; active: boolean }[] }>('categories?all=1'), []);
+  const { data, setData } = useLoad(() => api<{ categories: CatRow[] }>('categories?all=1'), []);
   const [name, setName] = useState('');
+  const [group, setGroup] = useState('');
   if (!data) return <Loading />;
+  const groups = [...new Set(data.categories.map((c) => c.group).filter(Boolean))];
   const add = async () => {
-    try { setData(await api('categories', { body: { name, yearlyBudget: null, active: true } })); setName(''); } catch (e) { toast((e as Error).message); }
+    try { setData(await api('categories', { body: { name, group: group.trim() || name.trim(), yearlyBudget: null, active: true } })); setName(''); } catch (e) { toast((e as Error).message); }
   };
-  const update = async (c: { id: string; name: string; yearlyBudget: number | null; active: boolean }) => {
-    try { setData(await api(`categories/${c.id}`, { method: 'PUT', body: c })); toast('Saved'); } catch (e) { toast((e as Error).message); }
+  const update = async (c: CatRow) => {
+    try { setData(await api(`categories/${c.id}`, { method: 'PUT', body: { name: c.name, group: c.group, yearlyBudget: c.yearlyBudget, active: c.active } })); toast('Saved'); } catch (e) { toast((e as Error).message); }
   };
   return (
-    <div className="card">
-      <div className="card-head"><h2>Expense categories</h2></div>
-      <div className="card-pad row"><input className="input grow" placeholder="New category" value={name} onChange={(e) => setName(e.target.value)} /><button className="btn primary" onClick={add} disabled={!name.trim()}><Icon name="plus" /> Add</button></div>
-      <table className="table">
-        <thead><tr><th>Name</th><th>Yearly budget</th><th>Active</th></tr></thead>
-        <tbody>
-          {data.categories.map((c) => (
-            <tr key={c.id}>
-              <td><input className="input" defaultValue={c.name} onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && update({ ...c, name: e.target.value })} /></td>
-              <td><input className="input num" inputMode="decimal" placeholder="No budget" defaultValue={c.yearlyBudget ?? ''} title={c.yearlyBudget ? money(c.yearlyBudget) : ''}
-                onBlur={(e) => { const v = e.target.value ? Number(e.target.value.replace(/[^\d.]/g, '')) : null; if (v !== c.yearlyBudget) update({ ...c, yearlyBudget: v }); }} /></td>
-              <td><input type="checkbox" checked={c.active} onChange={(e) => update({ ...c, active: e.target.checked })} style={{ width: 18, height: 18 }} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="stack">
+      <div className="card">
+        <div className="card-head"><h2>Expense categories</h2></div>
+        <div className="card-pad row wrap">
+          <input className="input" style={{ flex: '1 1 180px' }} placeholder="Group, e.g. Office Accessories" value={group} onChange={(e) => setGroup(e.target.value)} list="cat-groups" />
+          <input className="input" style={{ flex: '1 1 180px' }} placeholder="Category, e.g. Kitchen Supply" value={name} onChange={(e) => setName(e.target.value)} />
+          <button className="btn primary" onClick={add} disabled={!name.trim()}><Icon name="plus" /> Add</button>
+        </div>
+        <datalist id="cat-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th>Group</th><th>Category</th><th>Yearly budget</th><th>Active</th></tr></thead>
+          <tbody>
+            {data.categories.map((c) => (
+              <tr key={c.id}>
+                <td><input className="input" defaultValue={c.group} list="cat-groups" onBlur={(e) => e.target.value.trim() && e.target.value !== c.group && update({ ...c, group: e.target.value.trim() })} /></td>
+                <td><input className="input" defaultValue={c.name} onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && update({ ...c, name: e.target.value })} /></td>
+                <td><input className="input num" inputMode="decimal" placeholder="No budget" defaultValue={c.yearlyBudget ?? ''} title={c.yearlyBudget ? money(c.yearlyBudget) : ''}
+                  onBlur={(e) => { const v = e.target.value ? Number(e.target.value.replace(/[^\d.]/g, '')) : null; if (v !== c.yearlyBudget) update({ ...c, yearlyBudget: v }); }} /></td>
+                <td><input type="checkbox" checked={c.active} onChange={(e) => update({ ...c, active: e.target.checked })} style={{ width: 18, height: 18 }} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+        <div className="card-pad tiny muted">Reports and the cash book total by group, with a % mark for each, and break groups down by category.</div>
+      </div>
+      <div className="card card-pad row between wrap">
+        <div><h2>Projects</h2><div className="small muted">Codes, clients, managers, budgets and dates are kept in the project master.</div></div>
+        <Link href="/projects" className="btn">Open Projects</Link>
+      </div>
     </div>
   );
 }

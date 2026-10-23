@@ -7,15 +7,17 @@ import { api, fmtDate } from '@/lib/client';
 import type { Claim } from '@/lib/types';
 
 const FILTERS = [['', 'All'], ['draft', 'Draft'], ['submitted', 'Pending'], ['approved', 'Approved'], ['paid', 'Paid'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']];
+const ADVANCE_FILTERS = [['', 'All'], ['draft', 'Draft'], ['submitted', 'Pending'], ['approved', 'To disburse'], ['paid', 'Outstanding'], ['settled', 'Settled'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']];
 
-export function ClaimList({ scope, title, subtitle }: { scope: 'mine' | 'all' | 'approvals'; title: string; subtitle: string }) {
-  const { money } = useApp();
+export function ClaimList({ scope, title, subtitle, kind }: { scope: 'mine' | 'all' | 'approvals'; title: string; subtitle: string; kind?: 'claim' | 'advance' }) {
+  const { money, can } = useApp();
+  const adv = kind === 'advance';
   const router = useRouter();
   const sp = useSearchParams();
   const [status, setStatus] = useState(sp.get('status') || '');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const { data, error } = useLoad(() => api<{ claims: Claim[] }>(`claims?scope=${scope}&status=${scope === 'approvals' ? '' : status}&q=${encodeURIComponent(query)}`), [scope, status, query]);
+  const { data, error } = useLoad(() => api<{ claims: Claim[] }>(`claims?scope=${scope}&kind=${kind ?? ''}&status=${scope === 'approvals' ? '' : status}&q=${encodeURIComponent(query)}`), [scope, kind, status, query]);
   const claims = data?.claims;
   const total = claims?.reduce((s, c) => s + c.total, 0) ?? 0;
 
@@ -23,11 +25,12 @@ export function ClaimList({ scope, title, subtitle }: { scope: 'mine' | 'all' | 
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}>
         <div><h1>{title}</h1><div className="muted small">{subtitle}</div></div>
-        {scope === 'mine' && <Link href="/claims/new" className="btn primary hide-sm"><Icon name="plus" /> New claim</Link>}
+        {scope === 'mine' && !adv && <Link href="/claims/new" className="btn primary hide-sm"><Icon name="plus" /> New claim</Link>}
+        {adv && can('advance.request') && <Link href="/advances/new" className="btn primary"><Icon name="plus" /> Request advance</Link>}
       </div>
       <div className="row wrap">
         {scope !== 'approvals' && (
-          <div className="seg">{FILTERS.map(([k, l]) => <button key={k} className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>{l}</button>)}</div>
+          <div className="seg">{(adv ? ADVANCE_FILTERS : FILTERS).map(([k, l]) => <button key={k} className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>{l}</button>)}</div>
         )}
         <form className="row grow" style={{ minWidth: 200 }} onSubmit={(e) => { e.preventDefault(); setQuery(search.trim()); }}>
           <input className="input" placeholder="Search claim no, title, name" value={search} onChange={(e) => setSearch(e.target.value)} onBlur={() => setQuery(search.trim())} />
@@ -36,7 +39,7 @@ export function ClaimList({ scope, title, subtitle }: { scope: 'mine' | 'all' | 
       {error && <div className="alert error">{error}</div>}
       <div className="card">
         {!claims ? <Loading /> : claims.length === 0 ? (
-          <Empty icon={scope === 'approvals' ? 'check' : 'receipt'}>{scope === 'approvals' ? 'Nothing waiting for your approval.' : 'No claims found.'}</Empty>
+          <Empty icon={scope === 'approvals' ? 'check' : 'receipt'}>{scope === 'approvals' ? 'Nothing waiting for your approval.' : adv ? 'No cash advances found.' : 'No claims found.'}</Empty>
         ) : (
           <>
             <div className="table-wrap hide-sm">
@@ -46,10 +49,10 @@ export function ClaimList({ scope, title, subtitle }: { scope: 'mine' | 'all' | 
                   {claims.map((c) => (
                     <tr key={c.id} className="click" onClick={() => router.push(`/claims/${c.id}`)}>
                       <td className="num" style={{ fontWeight: 600 }}>{c.claimNo}</td>
-                      <td><div style={{ fontWeight: 550 }}>{c.title}</div><div className="tiny muted">{c.itemCount} item(s){c.attachmentCount ? ` · ${c.attachmentCount} file(s)` : ''}{c.status === 'submitted' && c.stages.length > 1 ? ` · level ${c.stage + 1} of ${c.stages.length}` : ''}</div></td>
+                      <td><div style={{ fontWeight: 550 }}>{c.kind === 'advance' && !adv && <span className="badge t-amber" style={{ marginRight: 6 }}>Advance</span>}{c.source === 'cashbook' && <span className="badge t-green" style={{ marginRight: 6 }}>Cash book</span>}{c.title}</div><div className="tiny muted">{c.projectName ? `${c.projectCode || c.projectName} · ` : ''}{c.advanceNo ? `Settles ${c.advanceNo} · ` : ''}{c.kind === 'advance' ? (c.neededBy ? `Needed by ${fmtDate(c.neededBy)}` : 'Cash advance') : `${c.itemCount} item(s)`}{c.attachmentCount ? ` · ${c.attachmentCount} file(s)` : ''}{c.status === 'submitted' && c.stages.length > 1 ? ` · level ${c.stage + 1} of ${c.stages.length}` : ''}</div></td>
                       {scope !== 'mine' && <td>{c.userName}<div className="tiny muted">{c.department}</div></td>}
                       <td className="small">{fmtDate(c.submittedAt || c.createdAt)}</td>
-                      <td><StatusBadge status={c.status} /></td>
+                      <td><StatusBadge status={c.status} kind={c.kind} /></td>
                       <td className="right num" style={{ fontWeight: 650 }}>{money(c.total)}</td>
                     </tr>
                   ))}
@@ -61,10 +64,10 @@ export function ClaimList({ scope, title, subtitle }: { scope: 'mine' | 'all' | 
               {claims.map((c) => (
                 <Link key={c.id} href={`/claims/${c.id}`} className="list-item">
                   <div className="grow">
-                    <div className="ellipsis" style={{ fontWeight: 600 }}>{c.title}</div>
-                    <div className="tiny muted ellipsis">{c.claimNo}{scope !== 'mine' ? ` · ${c.userName}` : ''} · {fmtDate(c.submittedAt || c.createdAt)}</div>
+                    <div className="ellipsis" style={{ fontWeight: 600 }}>{c.kind === 'advance' && !adv && <span className="badge t-amber" style={{ marginRight: 6 }}>Advance</span>}{c.source === 'cashbook' && <span className="badge t-green" style={{ marginRight: 6 }}>Cash book</span>}{c.title}</div>
+                    <div className="tiny muted ellipsis">{c.claimNo}{c.projectName ? ` · ${c.projectCode || c.projectName}` : ''}{scope !== 'mine' ? ` · ${c.userName}` : ''} · {fmtDate(c.submittedAt || c.createdAt)}</div>
                   </div>
-                  <div className="right"><div className="num" style={{ fontWeight: 650 }}>{money(c.total)}</div><StatusBadge status={c.status} /></div>
+                  <div className="right"><div className="num" style={{ fontWeight: 650 }}>{money(c.total)}</div><StatusBadge status={c.status} kind={c.kind} /></div>
                 </Link>
               ))}
               <div className="list-item small"><span className="grow muted">{claims.length} claim(s)</span><b className="num">{money(total)}</b></div>

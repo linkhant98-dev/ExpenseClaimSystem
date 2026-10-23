@@ -23,8 +23,9 @@
   --nav-h: 64px;
   color-scheme: light;
 }
+/* Dark theme: follows the device unless the person picked Light or Dark (html[data-theme], see ThemeToggle). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #08150f; --surface: #0f2219; --surface-2: #13291f; --border: #21402f; --text: #e6efe9; --muted: #9fb3a8; --faint: #6c8577;
     --primary: #2fbf71; --primary-hover: #52d18c; --primary-soft: #133524; --on-primary: #04140c;
     --forest: #0b2f24; --forest-2: #071f17; --forest-text: #cee0d6;
@@ -34,6 +35,16 @@
     --shadow: 0 1px 2px rgba(0,0,0,.35);
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+    --bg: #08150f; --surface: #0f2219; --surface-2: #13291f; --border: #21402f; --text: #e6efe9; --muted: #9fb3a8; --faint: #6c8577;
+    --primary: #2fbf71; --primary-hover: #52d18c; --primary-soft: #133524; --on-primary: #04140c;
+    --forest: #0b2f24; --forest-2: #071f17; --forest-text: #cee0d6;
+    --green: #4fd38b; --green-soft: #12301f; --amber: #f2b84b; --amber-soft: #2b2110; --red: #f28b82; --red-soft: #2e1616;
+    --blue: #6cb4f0; --blue-soft: #10263a; --gray: #a7b8ae; --gray-soft: #182b21;
+    --chart-1: #2fbf71; --chart-2: #2a5a40;
+    --shadow: 0 1px 2px rgba(0,0,0,.35);
+    color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -65,8 +76,14 @@ h3 { font-size: 14px; font-weight: 650; }
 .shell { display: flex; min-height: 100vh; min-height: 100dvh; }
 .sidebar {
   width: 240px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
-  position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 18px 12px;
+  position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; padding: 18px 12px;
 }
+/* Hide / show the side menu (desktop). */
+.nav-hide { position: absolute; top: 14px; right: 8px; color: var(--muted); }
+.btn.nav-show { display: none; position: fixed; top: 14px; left: 14px; z-index: 40; background: var(--surface); box-shadow: var(--shadow); }
+html[data-nav="hidden"] .sidebar { display: none; }
+html[data-nav="hidden"] .btn.nav-show { display: inline-flex; }
+html[data-nav="hidden"] .main .page { padding-left: 72px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; font-weight: 700; }
 .brand-mark { width: 32px; height: 32px; border-radius: 9px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-size: 15px; font-weight: 800; }
 .brand small { display: block; font-weight: 500; color: var(--muted); font-size: 12px; }
@@ -86,7 +103,8 @@ h3 { font-size: 14px; font-weight: 650; }
 .tabbar { display: none; }
 
 @media (max-width: 860px) {
-  .sidebar { display: none; }
+  .sidebar, .nav-show { display: none !important; }
+  html[data-nav="hidden"] .main .page { padding-left: 16px; }
   .topbar {
     display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 20;
     background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -120,7 +138,8 @@ h3 { font-size: 14px; font-weight: 650; }
 @media (max-width: 1180px) { .two { grid-template-columns: minmax(0, 1fr); } }
 /* Grid children may always shrink, so wide content (charts, tables) never pushes the page sideways on phones. */
 .grid > * { min-width: 0; }
-html, body { overflow-x: hidden; }
+/* clip (not hidden): hidden would make <body> a scroll box and stop the side menu staying in place. */
+html, body { overflow-x: clip; }
 @media (max-width: 640px) { .bar-val { font-size: 9px; } .bars { gap: 3px; } .legend { gap: 10px; } }
 @media (max-width: 640px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .halves { grid-template-columns: 1fr; } .kpis { gap: 10px; } }
@@ -186,6 +205,8 @@ textarea.input { height: auto; min-height: 80px; padding: 10px 12px; resize: ver
 /* ---------- lists & tables ---------- */
 .table-wrap { overflow-x: auto; }
 table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
+/* Amounts stay on one line ("MMK 1,234" never splits). */
+.table td.num, .table td .num { white-space: nowrap; }
 .table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 650; padding: 10px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--surface-2); }
 .table td { padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .table tr:last-child td { border-bottom: 0; }
@@ -224,12 +245,26 @@ a.list-item:hover { background: var(--surface-2); }
 .drop.on { border-color: var(--primary); background: var(--primary-soft); }
 
 /* ---------- items editor ---------- */
-.item-row { display: grid; grid-template-columns: 140px 170px minmax(0, 1fr) 140px 40px; gap: 8px; align-items: start; }
-@media (max-width: 760px) {
+.item-row { display: grid; grid-template-columns: 132px 100px 160px 120px minmax(0, 1fr) 58px 120px 40px; gap: 8px; align-items: start; }
+/* The items card decides the layout by its own width (the menu beside it takes room), not the screen's. */
+.items { container-type: inline-size; }
+@container (max-width: 900px) {
   .item-row { grid-template-columns: 1fr 1fr; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
   .item-row .desc { grid-column: 1 / -1; }
-  .item-row .rm { justify-self: end; }
+  .item-row .rm { justify-self: end; grid-column: 1 / -1; }
   .item-head { display: none !important; }
+  .item-row .cell::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 650; color: var(--muted); margin: 0 0 3px 2px; }
+}
+.item-row .cell .input { width: 100%; }
+/* Cash advance lines: Item | Qty | Amount */
+.adv-row { display: grid; grid-template-columns: minmax(0, 1fr) 80px 160px 40px; gap: 8px; align-items: start; }
+.adv-row .cell .input { width: 100%; }
+@container (max-width: 560px) {
+  .adv-row { grid-template-columns: 1fr 1fr; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+  .adv-row .desc, .adv-row .rm { grid-column: 1 / -1; }
+  .adv-row .rm { justify-self: end; }
+  .adv-head { display: none !important; }
+  .adv-row .cell::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 650; color: var(--muted); margin: 0 0 3px 2px; }
 }
 
 /* ---------- timeline ---------- */
@@ -304,7 +339,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 .eyebrow::before { content: ''; width: 28px; height: 2px; background: var(--primary); flex-shrink: 0; }
 .auth-side .eyebrow { color: #8fd9ae; }
 .auth-side .eyebrow::before { background: #2fbf71; }
-.logo { display: block; height: 26px; width: auto; }
+.logo { display: block; height: 26px; width: auto; max-width: 100%; object-fit: contain; align-self: flex-start; }
 .logo-sm { height: 20px; }
 .logo-chip { display: inline-flex; align-items: center; background: #fff; border-radius: 8px; padding: 8px 12px; }
 .brand-sub { display: block; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .02em; margin-top: 3px; }
@@ -343,3 +378,47 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 .route { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .route-step { display: inline-flex; align-items: center; padding: 6px 12px 6px 6px; border: 1px solid var(--border); border-radius: 99px; font-size: 13px; font-weight: 600; background: var(--surface); }
 .route-step + .route-step::before { content: '→'; margin: 0 8px 0 -2px; color: var(--faint); }
+
+/* Settings has many tabs: wrap them onto more lines instead of hiding some off-screen. */
+.seg.seg-wrap { flex-wrap: wrap; overflow: visible; }
+
+/* Theme switch */
+.theme-switch { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 99px; padding: 3px; gap: 2px; }
+.theme-switch button { border: 0; background: transparent; color: var(--muted); width: 32px; height: 28px; border-radius: 99px; display: grid; place-items: center; cursor: pointer; }
+.theme-switch button.on { background: var(--surface); color: var(--primary); box-shadow: var(--shadow); }
+
+/* Signatures */
+.sig-box { display: grid; place-items: center; height: 96px; border: 1px dashed var(--border); border-radius: 10px; background: #fff; }
+.sig-box img { max-height: 80px; max-width: 90%; }
+.sig-pad { width: 100%; max-width: 520px; height: 170px; border: 1px dashed var(--primary); border-radius: 10px; background: #fff; touch-action: none; cursor: crosshair; }
+
+/* Demo data strip (Dashboard, Reports) */
+.demo-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px dashed var(--amber); background: var(--amber-soft); border-radius: var(--radius); }
+.demo-bar .btn.ghost svg { transform: rotate(180deg); }
+/* The text keeps a readable width; on a phone the buttons wrap to their own line instead of squeezing it. */
+.demo-bar > .grow { flex: 1 1 220px; }
+
+.nowrap { white-space: nowrap; }
+.table.cashbook tr.opening td { background: var(--surface-2); }
+.table tfoot td { border-top: 2px solid var(--border); background: var(--surface-2); }
+.table.cashbook td.num, .table.cashbook th { white-space: nowrap; }
+
+/* Settings → Letterhead & forms: an on-screen copy of the printed voucher (always black on white, like paper). */
+.voucher-preview { background: #fff; color: #000; max-width: 720px; margin: 0 auto; padding: 22px 26px; border: 1px solid var(--border); border-radius: 8px; font-family: Arial, Helvetica, sans-serif; font-size: 12px; }
+.voucher-preview .lh { display: flex; gap: 16px; align-items: center; }
+.voucher-preview .lh-logo { flex: 0 0 44%; display: flex; justify-content: center; }
+.voucher-preview .lh-logo img { max-width: 75%; max-height: 70px; object-fit: contain; }
+.voucher-preview .lh-text { flex: 1; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.voucher-preview .lh-banner { color: #fff; font-weight: 700; font-size: 14px; padding: 7px 10px; border-radius: 0 8px 8px 0; margin-bottom: 6px; }
+.voucher-preview .lh-rule { border-top: 3px solid #000; margin: 12px 0 14px; }
+.voucher-preview .vp-title { text-align: center; font-size: 14px; margin-bottom: 12px; }
+.voucher-preview .vp-fields { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.voucher-preview .vp-fields span { display: flex; flex: 1; gap: 4px; }
+.voucher-preview .vp-fields i { flex: 1; border-bottom: 1px solid #000; }
+.voucher-preview .vp-table { width: 100%; border-collapse: collapse; }
+.voucher-preview .vp-table th, .voucher-preview .vp-table td { border: 1.5px solid #000; height: 22px; font-weight: 400; }
+.voucher-preview .vp-total { display: flex; justify-content: flex-end; }
+.voucher-preview .vp-total span { border: 1.5px solid #000; border-top: 0; height: 24px; display: flex; align-items: center; justify-content: center; width: 22%; }
+.voucher-preview .vp-total span:first-child { width: 14%; font-size: 11px; }
+.voucher-preview .vp-signs { display: flex; justify-content: space-around; margin-top: 34px; text-align: center; }
+@media (max-width: 600px) { .voucher-preview { padding: 14px; font-size: 10px; } .voucher-preview .lh { flex-direction: column; align-items: stretch; } .voucher-preview .lh-logo { flex: none; } }
