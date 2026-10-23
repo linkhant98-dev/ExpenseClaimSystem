@@ -17,10 +17,23 @@ export const DEFAULT_SETTINGS: Settings = {
   claimNoFormat: 'EC-{YYYY}-{SEQ5}',
   advanceNoFormat: 'CA-{YYYY}-{SEQ5}',
   permsVersion: 1,
+  catsVersion: 1,
 };
 
-export const DEFAULT_CATEGORIES = ['Travel', 'Transport / Taxi', 'Fuel', 'Meals', 'Accommodation', 'Office Supplies', 'Phone & Internet',
-  'Client Entertainment', 'Repairs & Maintenance', 'Training', 'Others'];
+/** Categories as in the "Categories of expense" sheet of the cash book: [group, category]. */
+export const DEFAULT_CATEGORIES: [string, string][] = [
+  ['Office Accessories', 'Office Supply'], ['Office Accessories', 'Office Furniture'], ['Office Accessories', 'Kitchen Supply'],
+  ['Computer Expense', 'New Computer'], ['Computer Expense', 'Computer Repair'],
+  ['Tower & Electric Bill', 'Tower & Electric Bill'], ['Electric (EPC)', 'Electric (EPC)'],
+  ['Transportation', 'Transportation'], ['Trip', 'Trip'], ['Entertainment', 'Entertainment'],
+  ['Project', 'Project Expense'], ['Others', 'Others'],
+];
+/** Categories used before the cash-book format, and the group each one belongs to now. */
+export const OLD_CATEGORY_GROUPS: Record<string, string> = {
+  Travel: 'Trip', Accommodation: 'Trip', 'Transport / Taxi': 'Transportation', Fuel: 'Transportation', Meals: 'Entertainment',
+  'Client Entertainment': 'Entertainment', 'Office Supplies': 'Office Accessories', 'Phone & Internet': 'Office Accessories',
+  'Repairs & Maintenance': 'Office Accessories', Training: 'Others',
+};
 
 export const DEFAULT_PAY_METHODS = [
   { key: 'petty_cash', name: 'Petty cash', kind: 'petty_cash' as const, refLabel: 'Voucher no', active: true },

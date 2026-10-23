@@ -235,11 +235,11 @@ a.list-item:hover { background: var(--surface-2); }
 .drop.on { border-color: var(--primary); background: var(--primary-soft); }
 
 /* ---------- items editor ---------- */
-.item-row { display: grid; grid-template-columns: 140px 170px minmax(0, 1fr) 140px 40px; gap: 8px; align-items: start; }
+.item-row { display: grid; grid-template-columns: 136px 170px 130px minmax(0, 1fr) 130px 40px; gap: 8px; align-items: start; }
 @media (max-width: 760px) {
   .item-row { grid-template-columns: 1fr 1fr; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
   .item-row .desc { grid-column: 1 / -1; }
-  .item-row .rm { justify-self: end; }
+  .item-row .rm { justify-self: end; grid-column: 2; }
   .item-head { display: none !important; }
 }
 
@@ -371,3 +371,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 /* Demo data strip (Dashboard, Reports) */
 .demo-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px dashed var(--amber); background: var(--amber-soft); border-radius: var(--radius); }
 .demo-bar .btn.ghost svg { transform: rotate(180deg); }
+
+.nowrap { white-space: nowrap; }
+.table.cashbook tr.opening td { background: var(--surface-2); }
+.table tfoot td { border-top: 2px solid var(--border); background: var(--surface-2); }
+.table.cashbook td.num, .table.cashbook th { white-space: nowrap; }

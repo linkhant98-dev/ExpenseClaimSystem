@@ -2,15 +2,15 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FilePicker, Thumbs, type Pending } from './Attachments';
+import { CategorySelect, ProjectSelect, useLists } from './CategorySelect';
 import { Icon, useApp } from './ui';
 import { api, today } from '@/lib/client';
 import type { Attachment, Claim } from '@/lib/types';
 
-interface Cat { id: string; name: string }
 interface Approver { id: string; name: string; role: string }
-interface Row { key: string; expenseDate: string; categoryId: string; description: string; amount: string }
+interface Row { key: string; expenseDate: string; categoryId: string; projectId: string; description: string; amount: string }
 
-const blank = (): Row => ({ key: Math.random().toString(36).slice(2), expenseDate: today(), categoryId: '', description: '', amount: '' });
+const blank = (): Row => ({ key: Math.random().toString(36).slice(2), expenseDate: today(), categoryId: '', projectId: '', description: '', amount: '' });
 
 /** Create or edit a claim. Files picked before the claim exists are uploaded right after it is saved. */
 export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; onSaved?: () => void; settleAdvance?: string }) {
@@ -20,9 +20,9 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
   const [notes, setNotes] = useState(claim?.notes ?? '');
   const [approverId, setApproverId] = useState<string>(claim ? claim.approverId ?? '' : user.approverId ?? '');
   const [rows, setRows] = useState<Row[]>(claim?.items?.length
-    ? claim.items.map((i) => ({ key: i.id!, expenseDate: i.expenseDate, categoryId: i.categoryId ?? '', description: i.description, amount: String(i.amount) }))
+    ? claim.items.map((i) => ({ key: i.id!, expenseDate: i.expenseDate, categoryId: i.categoryId ?? '', projectId: i.projectId ?? '', description: i.description, amount: String(i.amount) }))
     : [blank()]);
-  const [cats, setCats] = useState<Cat[]>([]);
+  const { cats, projects } = useLists();
   const [approvers, setApprovers] = useState<Approver[]>([]);
   const [saved, setSaved] = useState<Attachment[]>(claim?.attachments ?? []);
   const [pending, setPending] = useState<Pending[]>([]);
@@ -41,7 +41,6 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api<{ categories: Cat[] }>('categories').then((r) => setCats(r.categories)).catch(() => {});
     api<{ approvers: Approver[] }>('users').then((r) => setApprovers(r.approvers.filter((a) => a.id !== user.id))).catch(() => {});
   }, [user.id]);
 
@@ -52,7 +51,7 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
   const save = async (submit: boolean) => {
     setError('');
     const items = rows.filter((r) => r.description.trim() || r.amount).map((r) => ({
-      expenseDate: r.expenseDate, categoryId: r.categoryId || null, description: r.description.trim(), amount: Math.round((parseFloat(r.amount) || 0) * 100) / 100,
+      expenseDate: r.expenseDate, categoryId: r.categoryId || null, projectId: r.projectId || null, description: r.description.trim(), amount: Math.round((parseFloat(r.amount) || 0) * 100) / 100,
     }));
     if (!title.trim()) return setError('Give the claim a title, e.g. "Yangon client visit".');
     if (items.some((i) => !i.description)) return setError('Every item needs a description.');
@@ -97,7 +96,7 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
             {approvers.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
-        <label className="field">Notes (optional)<input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Purpose, project, client…" maxLength={2000} /></label>
+        <label className="field">Notes (optional)<input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Purpose, client…" maxLength={2000} /></label>
         {(advances.length > 0 || advanceId) && (
           <label className="field full">Settle a cash advance (optional)
             <select className="input" value={advanceId} onChange={(e) => setAdvanceId(e.target.value)}>
@@ -118,21 +117,19 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
         )}
         <div className="card-pad stack-sm">
           <div className="item-row item-head tiny muted" style={{ fontWeight: 650, textTransform: 'uppercase', letterSpacing: '.04em' }}>
-            <span>Date</span><span>Category</span><span>Description</span><span>Amount ({settings.currency})</span><span />
+            <span>Date</span><span>Category</span><span>Project</span><span>Description</span><span>Amount ({settings.currency})</span><span />
           </div>
           {rows.map((r) => (
             <div key={r.key} className="item-row">
               <input className="input" type="date" value={r.expenseDate} onChange={(e) => set(r.key, { expenseDate: e.target.value })} aria-label="Date" max={today()} />
-              <select className="input" value={r.categoryId} onChange={(e) => set(r.key, { categoryId: e.target.value })} aria-label="Category">
-                <option value="">Category…</option>
-                {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <CategorySelect cats={cats} value={r.categoryId} onChange={(v) => set(r.key, { categoryId: v })} />
+              <ProjectSelect projects={projects} value={r.projectId} onChange={(v) => set(r.key, { projectId: v })} />
               <input className="input desc" value={r.description} onChange={(e) => set(r.key, { description: e.target.value })} placeholder="What was it for?" aria-label="Description" maxLength={500} />
               <input className="input num right" inputMode="decimal" value={r.amount} onChange={(e) => set(r.key, { amount: e.target.value.replace(/[^\d.]/g, '') })} placeholder="0" aria-label="Amount" />
               <button type="button" className="btn ghost icon danger rm" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [blank()]))} aria-label="Remove item"><Icon name="trash" /></button>
             </div>
           ))}
-          <div><button type="button" className="btn sm" onClick={() => setRows((rs) => [...rs, { ...blank(), expenseDate: rs[rs.length - 1]?.expenseDate || today(), categoryId: rs[rs.length - 1]?.categoryId || '' }])}><Icon name="plus" /> Add item</button></div>
+          <div><button type="button" className="btn sm" onClick={() => setRows((rs) => [...rs, { ...blank(), expenseDate: rs[rs.length - 1]?.expenseDate || today(), categoryId: rs[rs.length - 1]?.categoryId || '', projectId: rs[rs.length - 1]?.projectId || '' }])}><Icon name="plus" /> Add item</button></div>
         </div>
       </div>
 

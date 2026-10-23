@@ -29,7 +29,7 @@ export const CLAIM_SELECT = `
 
 export function rowToClaim(r: Row): Claim {
   return {
-    kind: r.kind || 'claim', advanceId: r.advance_id, advanceNo: r.advance_no || '', advanceTotal: r.advance_total ?? null,
+    kind: r.kind || 'claim', source: r.source || 'claim', advanceId: r.advance_id, advanceNo: r.advance_no || '', advanceTotal: r.advance_total ?? null,
     payAmount: r.pay_amount ?? null, neededBy: r.needed_by ?? null, settledAt: iso(r.settled_at),
     id: r.id, claimNo: r.claim_no, userId: r.user_id, userName: r.user_name, department: r.department || '', title: r.title, notes: r.notes,
     status: r.status, approverId: r.approver_id, approverName: r.approver_name || '', total: r.total,
@@ -48,7 +48,9 @@ export const canView = (u: PublicUser, c: Claim) => c.userId === u.id || (c.stat
 const seesClaim = (u: PublicUser, c: Claim) =>
   can(u, 'claim.view_all') || can(u, 'claim.approve_any') || c.userId === u.id || c.approverId === u.id || c.decidedById === u.id || c.level1ById === u.id ||
   c.approvedBy.includes(u.id) || (c.status === 'submitted' && waitingFor(u, c)) ||
-  (can(u, 'claim.pay') && (c.status === 'approved' || c.status === 'paid'));
+  (can(u, 'claim.pay') && (c.status === 'approved' || c.status === 'paid')) || (c.source === 'cashbook' && (can(u, 'petty.view') || can(u, 'petty.manage')));
+/** Cash book lines are kept by the fund's custodian (who recorded them) or petty cash managers. */
+const keepsCashLine = (u: PublicUser, c: Claim) => c.source === 'cashbook' && (c.userId === u.id || can(u, 'petty.manage'));
 /** The current level is this person's: named on it, has its role, or (no one named) is in the approval team. */
 const waitingFor = (u: PublicUser, c: Claim) =>
   c.approverId === u.id || (!!c.approverRole && c.approverRole === u.role) || (c.approverId === null && !c.approverRole && can(u, 'claim.approve_final'));
@@ -67,7 +69,7 @@ export function actionsFor(u: PublicUser, c: Claim) {
     approve: canApprove(u, c),
     reject: canApprove(u, c),
     pay: canPay(u, c),
-    unpay: c.status === 'paid' && can(u, 'claim.pay'),
+    unpay: c.status === 'paid' && can(u, 'claim.pay') && c.source !== 'cashbook',
     // A disbursed advance is closed with an expense claim (the owner starts it).
     settle: c.kind === 'advance' && c.status === 'paid' && c.userId === u.id,
   };
@@ -83,7 +85,7 @@ export async function getClaimFull(id: string, user: PublicUser) {
   const c = await getClaim(id);
   if (!canView(user, c)) throw new HttpError(403, 'forbidden', 'You cannot open this claim.');
   const [items, atts, events, approvals] = await Promise.all([
-    q<Row>(`SELECT i.*, cat.name AS category_name FROM claim_items i LEFT JOIN categories cat ON cat.id = i.category_id WHERE i.claim_id = $1 ORDER BY i.sort, i.expense_date`, [id]),
+    q<Row>(`SELECT i.*, cat.name AS category_name, pr.name AS project_name FROM claim_items i LEFT JOIN categories cat ON cat.id = i.category_id LEFT JOIN projects pr ON pr.id = i.project_id WHERE i.claim_id = $1 ORDER BY i.sort, i.expense_date`, [id]),
     q<Row>('SELECT id, filename, mime, size, created_at FROM attachments WHERE claim_id = $1 ORDER BY created_at', [id]),
     q<Row>('SELECT * FROM claim_events WHERE claim_id = $1 ORDER BY at, id', [id]),
     q<Row>('SELECT * FROM claim_approvals WHERE claim_id = $1 ORDER BY stage, at', [id]),
@@ -94,7 +96,7 @@ export async function getClaimFull(id: string, user: PublicUser) {
     if (st) c.settlement = { id: st.id, claimNo: st.claim_no, status: st.status, total: st.total, payAmount: st.pay_amount };
   }
   c.approvals = approvals.map((a) => ({ stage: a.stage, label: a.label, userName: a.user_name, note: a.note, at: iso(a.at)! }));
-  c.items = items.map((i) => ({ id: i.id, expenseDate: i.expense_date, categoryId: i.category_id, categoryName: i.category_name || '', description: i.description, amount: i.amount }));
+  c.items = items.map((i) => ({ id: i.id, expenseDate: i.expense_date, categoryId: i.category_id, categoryName: i.category_name || '', projectId: i.project_id, projectName: i.project_name || '', description: i.description, amount: i.amount }));
   c.attachments = atts.map((a) => ({ id: a.id, filename: a.filename, mime: a.mime, size: a.size, createdAt: iso(a.created_at)! }));
   c.events = events.map((e) => ({ id: e.id, userName: e.user_name, action: e.action, note: e.note, at: iso(e.at)! }));
   return { claim: c, actions: actionsFor(user, c) };
@@ -147,8 +149,8 @@ async function addEvent(db: Db, claimId: string, user: PublicUser | null, action
 async function writeItems(db: Db, claimId: string, items: ClaimItem[]) {
   await q('DELETE FROM claim_items WHERE claim_id = $1', [claimId], db);
   for (const [i, it] of items.entries()) {
-    await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, amount, sort) VALUES ($1,$2,$3,$4,$5,$6)',
-      [claimId, it.expenseDate, it.categoryId || null, it.description.trim(), Math.round(it.amount * 100) / 100, i], db);
+    await q('INSERT INTO claim_items (claim_id, expense_date, category_id, project_id, description, amount, sort) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [claimId, it.expenseDate, it.categoryId || null, it.projectId || null, it.description.trim(), Math.round(it.amount * 100) / 100, i], db);
   }
   await q('UPDATE claims SET total = COALESCE((SELECT sum(amount) FROM claim_items WHERE claim_id = $1), 0), updated_at = now() WHERE id = $1', [claimId], db);
 }
@@ -379,6 +381,7 @@ export async function unpayClaim(user: PublicUser, id: string, note: string) {
     await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
     const c = await getClaim(id, db);
     if (c.status !== 'paid' || !can(user, 'claim.pay')) throw new HttpError(409, 'cannot_unpay', 'This payment cannot be undone.');
+    if (c.source === 'cashbook') throw new HttpError(409, 'cashbook', 'This is a cash book line: change or delete it in the cash book.');
     if (c.kind === 'advance' && await one(`SELECT 1 FROM claims WHERE advance_id = $1 AND status <> 'cancelled'`, [id], db))
       throw new HttpError(409, 'advance_in_use', 'An expense claim (even a draft) is linked to this advance. Cancel that claim, or remove the advance from it, first.');
     const moved = c.payAmount ?? c.total;
@@ -427,7 +430,7 @@ const ALLOWED = /^(image\/(jpeg|png|webp|gif|heic|heif)|application\/pdf)$/;
 export async function addAttachment(user: PublicUser, claimId: string, file: File) {
   const s = await getSettings();
   const c = await getClaim(claimId);
-  const allowed = canEdit(user, c) || (c.userId === user.id && c.status === 'submitted') || can(user, 'claim.pay') || can(user, 'claim.approve_any');
+  const allowed = canEdit(user, c) || (c.userId === user.id && c.status === 'submitted') || can(user, 'claim.pay') || can(user, 'claim.approve_any') || keepsCashLine(user, c);
   if (!allowed) throw new HttpError(403, 'forbidden', 'You cannot add files to this claim.');
   if (!ALLOWED.test(file.type)) throw new HttpError(400, 'bad_type', 'Only photos (JPG, PNG, WEBP, HEIC) and PDF files can be attached.');
   if (file.size > s.maxAttachmentMb * 1024 * 1024) throw new HttpError(413, 'too_big', `Files can be up to ${s.maxAttachmentMb} MB.`);
@@ -450,6 +453,6 @@ export async function deleteAttachment(user: PublicUser, id: string) {
   const a = await one<Row>('SELECT claim_id FROM attachments WHERE id = $1', [id]);
   if (!a) return;
   const c = await getClaim(a.claim_id);
-  if (!canEdit(user, c) && !can(user, 'claim.approve_any')) throw new HttpError(403, 'forbidden', 'Files can only be removed while the claim is a draft.');
+  if (!canEdit(user, c) && !can(user, 'claim.approve_any') && !keepsCashLine(user, c)) throw new HttpError(403, 'forbidden', 'Files can only be removed while the claim is a draft.');
   await q('DELETE FROM attachments WHERE id = $1', [id]);
 }

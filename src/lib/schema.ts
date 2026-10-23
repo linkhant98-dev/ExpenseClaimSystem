@@ -254,6 +254,19 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- Cash book (Sept 2026 cashbook format): two-level categories, projects, and expenses paid straight from petty cash.
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS group_name text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS projects (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL UNIQUE,
+  active boolean NOT NULL DEFAULT true,
+  demo boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE claim_items ADD COLUMN IF NOT EXISTS project_id uuid REFERENCES projects(id) ON DELETE SET NULL;
+-- 'cashbook' = an expense recorded straight in the cash book (no claim/approval); 'claim' = a normal claim.
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'claim';
+
 CREATE TABLE IF NOT EXISTS notify_log (
   id bigserial PRIMARY KEY,
   channel text NOT NULL,

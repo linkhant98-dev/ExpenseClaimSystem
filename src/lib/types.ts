@@ -36,15 +36,17 @@ export interface Settings {
   advanceNoFormat: string;
   /** Internal: which built-in permission updates have been applied to existing roles. */
   permsVersion: number;
+  /** Internal: 2 = categories use the cash-book groups. */
+  catsVersion: number;
 }
 
-export interface ClaimItem { id?: string; expenseDate: string; categoryId: string | null; categoryName?: string; description: string; amount: number }
+export interface ClaimItem { id?: string; expenseDate: string; categoryId: string | null; categoryName?: string; projectId?: string | null; projectName?: string; description: string; amount: number }
 export interface Attachment { id: string; filename: string; mime: string; size: number; createdAt: string }
 export interface ClaimEvent { id: number; userName: string; action: string; note: string; at: string }
 
 export interface Claim {
   id: string; claimNo: string; userId: string; userName: string; department: string; title: string; notes: string;
-  kind: ClaimKind; advanceId: string | null; advanceNo: string; advanceTotal: number | null; payAmount: number | null; neededBy: string | null; settledAt: string | null;
+  kind: ClaimKind; source: 'claim' | 'cashbook'; advanceId: string | null; advanceNo: string; advanceTotal: number | null; payAmount: number | null; neededBy: string | null; settledAt: string | null;
   status: ClaimStatus; approverId: string | null; approverName: string; total: number;
   submittedAt: string | null; decidedAt: string | null; decidedByName: string; decisionNote: string;
   paidAt: string | null; paidByName: string; payMethod: PayMethod | null; payRef: string; fundId: string | null; fundName: string;

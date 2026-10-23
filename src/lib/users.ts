@@ -66,16 +66,17 @@ export async function changePassword(user: PublicUser, current: string, next: st
 }
 
 export async function listCategories(all = false) {
-  return (await q(`SELECT id, name, yearly_budget, active, sort FROM categories ${all ? '' : 'WHERE active'} ORDER BY sort, name`))
-    .map((r) => ({ id: r.id as string, name: r.name as string, yearlyBudget: r.yearly_budget as number | null, active: r.active as boolean, sort: r.sort as number }));
+  return (await q(`SELECT id, name, group_name, yearly_budget, active, sort FROM categories ${all ? '' : 'WHERE active'} ORDER BY sort, name`))
+    .map((r) => ({ id: r.id as string, name: r.name as string, group: (r.group_name || r.name) as string, yearlyBudget: r.yearly_budget as number | null, active: r.active as boolean, sort: r.sort as number }));
 }
 
-export async function saveCategory(b: { name: string; yearlyBudget: number | null; active: boolean }, id?: string) {
+export async function saveCategory(b: { name: string; group: string; yearlyBudget: number | null; active: boolean }, id?: string) {
+  const group = b.group.trim() || b.name.trim();
   if (id) {
-    const r = await one('UPDATE categories SET name=$2, yearly_budget=$3, active=$4 WHERE id=$1 RETURNING id', [id, b.name.trim(), b.yearlyBudget, b.active]);
+    const r = await one('UPDATE categories SET name=$2, yearly_budget=$3, active=$4, group_name=$5 WHERE id=$1 RETURNING id', [id, b.name.trim(), b.yearlyBudget, b.active, group]);
     if (!r) throw new HttpError(404, 'not_found', 'Category not found.');
   } else {
-    await q('INSERT INTO categories (name, yearly_budget, active, sort) VALUES ($1,$2,$3,(SELECT COALESCE(max(sort),0)+1 FROM categories))', [b.name.trim(), b.yearlyBudget, b.active]);
+    await q('INSERT INTO categories (name, yearly_budget, active, group_name, sort) VALUES ($1,$2,$3,$4,(SELECT COALESCE(max(sort),0)+1 FROM categories))', [b.name.trim(), b.yearlyBudget, b.active, group]);
   }
 }
 

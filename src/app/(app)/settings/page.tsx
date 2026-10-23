@@ -337,30 +337,73 @@ function RoleDialog({ role, perms, onClose, onSaved }: { role: RoleDef | null; p
   );
 }
 
+type CatRow = { id: string; name: string; group: string; yearlyBudget: number | null; active: boolean; sort?: number };
+/** Categories sit under a group, like the cash book's "Categories of expense" (Office Accessories › Office Supply). */
 function Categories() {
   const { money, toast } = useApp();
-  const { data, setData } = useLoad(() => api<{ categories: { id: string; name: string; yearlyBudget: number | null; active: boolean }[] }>('categories?all=1'), []);
+  const { data, setData } = useLoad(() => api<{ categories: CatRow[] }>('categories?all=1'), []);
   const [name, setName] = useState('');
+  const [group, setGroup] = useState('');
   if (!data) return <Loading />;
+  const groups = [...new Set(data.categories.map((c) => c.group).filter(Boolean))];
   const add = async () => {
-    try { setData(await api('categories', { body: { name, yearlyBudget: null, active: true } })); setName(''); } catch (e) { toast((e as Error).message); }
+    try { setData(await api('categories', { body: { name, group: group.trim() || name.trim(), yearlyBudget: null, active: true } })); setName(''); } catch (e) { toast((e as Error).message); }
   };
-  const update = async (c: { id: string; name: string; yearlyBudget: number | null; active: boolean }) => {
-    try { setData(await api(`categories/${c.id}`, { method: 'PUT', body: c })); toast('Saved'); } catch (e) { toast((e as Error).message); }
+  const update = async (c: CatRow) => {
+    try { setData(await api(`categories/${c.id}`, { method: 'PUT', body: { name: c.name, group: c.group, yearlyBudget: c.yearlyBudget, active: c.active } })); toast('Saved'); } catch (e) { toast((e as Error).message); }
   };
   return (
+    <div className="stack">
+      <div className="card">
+        <div className="card-head"><h2>Expense categories</h2></div>
+        <div className="card-pad row wrap">
+          <input className="input" style={{ flex: '1 1 180px' }} placeholder="Group, e.g. Office Accessories" value={group} onChange={(e) => setGroup(e.target.value)} list="cat-groups" />
+          <input className="input" style={{ flex: '1 1 180px' }} placeholder="Category, e.g. Kitchen Supply" value={name} onChange={(e) => setName(e.target.value)} />
+          <button className="btn primary" onClick={add} disabled={!name.trim()}><Icon name="plus" /> Add</button>
+        </div>
+        <datalist id="cat-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th>Group</th><th>Category</th><th>Yearly budget</th><th>Active</th></tr></thead>
+          <tbody>
+            {data.categories.map((c) => (
+              <tr key={c.id}>
+                <td><input className="input" defaultValue={c.group} list="cat-groups" onBlur={(e) => e.target.value.trim() && e.target.value !== c.group && update({ ...c, group: e.target.value.trim() })} /></td>
+                <td><input className="input" defaultValue={c.name} onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && update({ ...c, name: e.target.value })} /></td>
+                <td><input className="input num" inputMode="decimal" placeholder="No budget" defaultValue={c.yearlyBudget ?? ''} title={c.yearlyBudget ? money(c.yearlyBudget) : ''}
+                  onBlur={(e) => { const v = e.target.value ? Number(e.target.value.replace(/[^\d.]/g, '')) : null; if (v !== c.yearlyBudget) update({ ...c, yearlyBudget: v }); }} /></td>
+                <td><input type="checkbox" checked={c.active} onChange={(e) => update({ ...c, active: e.target.checked })} style={{ width: 18, height: 18 }} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+        <div className="card-pad tiny muted">Reports and the cash book total by group, with a % mark for each, and break groups down by category.</div>
+      </div>
+      <Projects />
+    </div>
+  );
+}
+
+/** Projects (e.g. MPT Project): picked on an expense line; each gets its own list in the cash book and reports. */
+function Projects() {
+  const { toast } = useApp();
+  const { data, setData } = useLoad(() => api<{ projects: { id: string; name: string; active: boolean; used: number }[] }>('lists/projects?all=1'), []);
+  const [name, setName] = useState('');
+  if (!data) return <Loading />;
+  const add = async () => { try { setData(await api('lists/projects', { body: { name, active: true } })); setName(''); } catch (e) { toast((e as Error).message); } };
+  const upd = async (p: { id: string; name: string; active: boolean }) => { try { setData(await api(`lists/projects/${p.id}`, { method: 'PUT', body: { name: p.name, active: p.active } })); toast('Saved'); } catch (e) { toast((e as Error).message); } };
+  return (
     <div className="card">
-      <div className="card-head"><h2>Expense categories</h2></div>
-      <div className="card-pad row"><input className="input grow" placeholder="New category" value={name} onChange={(e) => setName(e.target.value)} /><button className="btn primary" onClick={add} disabled={!name.trim()}><Icon name="plus" /> Add</button></div>
+      <div className="card-head"><h2>Projects</h2></div>
+      <div className="card-pad row"><input className="input grow" placeholder="New project, e.g. MPT Project" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && add()} /><button className="btn primary" onClick={add} disabled={!name.trim()}><Icon name="plus" /> Add</button></div>
       <table className="table">
-        <thead><tr><th>Name</th><th>Yearly budget</th><th>Active</th></tr></thead>
+        <thead><tr><th>Name</th><th className="right">Expense lines</th><th>Active</th></tr></thead>
         <tbody>
-          {data.categories.map((c) => (
-            <tr key={c.id}>
-              <td><input className="input" defaultValue={c.name} onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && update({ ...c, name: e.target.value })} /></td>
-              <td><input className="input num" inputMode="decimal" placeholder="No budget" defaultValue={c.yearlyBudget ?? ''} title={c.yearlyBudget ? money(c.yearlyBudget) : ''}
-                onBlur={(e) => { const v = e.target.value ? Number(e.target.value.replace(/[^\d.]/g, '')) : null; if (v !== c.yearlyBudget) update({ ...c, yearlyBudget: v }); }} /></td>
-              <td><input type="checkbox" checked={c.active} onChange={(e) => update({ ...c, active: e.target.checked })} style={{ width: 18, height: 18 }} /></td>
+          {data.projects.length === 0 && <tr><td colSpan={3} className="muted small">No projects yet.</td></tr>}
+          {data.projects.map((p) => (
+            <tr key={p.id}>
+              <td><input className="input" defaultValue={p.name} onBlur={(e) => e.target.value.trim() && e.target.value !== p.name && upd({ ...p, name: e.target.value.trim() })} /></td>
+              <td className="right num">{p.used}</td>
+              <td><input type="checkbox" checked={p.active} onChange={(e) => upd({ ...p, active: e.target.checked })} style={{ width: 18, height: 18 }} /></td>
             </tr>
           ))}
         </tbody>

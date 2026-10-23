@@ -54,9 +54,9 @@ export async function dashboard(user: PublicUser, range: { from: string; to: str
                    COALESCE(sum(i.amount) FILTER (WHERE c.status = 'submitted'), 0)::numeric AS pending
               FROM claim_items i JOIN claims c ON c.id = i.claim_id
              WHERE c.kind = 'claim' AND i.expense_date BETWEEN $1 AND $2 AND ${scope} GROUP BY 1`, p),
-    q<Row>(`SELECT COALESCE(cat.name, 'Uncategorised') AS name, sum(i.amount)::numeric AS total, max(cat.yearly_budget) AS budget
+    q<Row>(`SELECT COALESCE(cat.name, 'Uncategorised') AS name, COALESCE(NULLIF(cat.group_name, ''), cat.name, 'Uncategorised') AS grp, sum(i.amount)::numeric AS total, max(cat.yearly_budget) AS budget
               FROM claim_items i JOIN claims c ON c.id = i.claim_id LEFT JOIN categories cat ON cat.id = i.category_id
-             WHERE c.kind = 'claim' AND i.expense_date BETWEEN $1 AND $2 AND c.status IN ('approved','paid') AND ${scope} GROUP BY 1 ORDER BY 2 DESC`, p),
+             WHERE c.kind = 'claim' AND i.expense_date BETWEEN $1 AND $2 AND c.status IN ('approved','paid') AND ${scope} GROUP BY 1, 2 ORDER BY 3 DESC`, p),
     q<Row>(`SELECT EXTRACT(YEAR FROM i.expense_date)::int AS year, sum(i.amount)::numeric AS total, count(DISTINCT c.id)::int AS claims
               FROM claim_items i JOIN claims c ON c.id = i.claim_id
              WHERE c.kind = 'claim' AND c.status IN ('approved','paid') AND ${all ? 'TRUE' : 'c.user_id = $1'} GROUP BY 1 ORDER BY 1 DESC`, all ? [] : [user.id]),
@@ -77,12 +77,27 @@ export async function dashboard(user: PublicUser, range: { from: string; to: str
     from, to, scope: all ? 'company' : 'mine',
     total: byMonth.reduce((s, m) => s + m.spent, 0),
     pending: byMonth.reduce((s, m) => s + m.pending, 0),
-    byMonth, byCategory: cats.map((c) => ({ name: c.name, total: c.total, budget: c.budget })),
+    byMonth, byCategory: cats.map((c) => ({ name: c.name, total: c.total, budget: c.budget })), byGroup: byGroup(cats.map((c) => ({ group: c.grp, category: c.name, amount: c.total }))),
     years: years.map((y) => ({ year: y.year, total: y.total, claims: y.claims })),
     status, advances,
     toApprove: { count: toApprove.length, total: toApprove.reduce((s, c) => s + c.total, 0) },
     funds, recent,
   };
+}
+
+/** Totals by category group with the % mark of the whole, each broken down by category (the cash book's "Categories of expense"). */
+export function byGroup(rows: { group: string; category: string; amount: number }[]) {
+  const m = new Map<string, { name: string; total: number; count: number; categories: Map<string, number> }>();
+  for (const r of rows) {
+    const g = m.get(r.group) ?? { name: r.group, total: 0, count: 0, categories: new Map() };
+    g.total += r.amount; g.count++; g.categories.set(r.category, (g.categories.get(r.category) ?? 0) + r.amount);
+    m.set(r.group, g);
+  }
+  const all = [...m.values()].reduce((t, g) => t + g.total, 0);
+  return [...m.values()].sort((a, b) => b.total - a.total).map((g) => ({
+    name: g.name, total: g.total, count: g.count, pct: all ? g.total / all : 0,
+    categories: [...g.categories].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total),
+  }));
 }
 
 export interface ReportFilter { year: number; month?: number; from?: string; to?: string; basis: Basis; userId?: string; categoryId?: string }
@@ -103,11 +118,11 @@ export async function reportRows(user: PublicUser, f: ReportFilter) {
   const uid = can(user, 'report.view_all') ? f.userId : user.id;
   if (uid) where.push(`c.user_id = ${v(uid)}`);
   if (f.categoryId) where.push(`i.category_id = ${v(f.categoryId)}`);
-  return q<Row>(`SELECT i.id, i.expense_date, i.description, i.amount, COALESCE(cat.name, 'Uncategorised') AS category, cat.yearly_budget,
+  return q<Row>(`SELECT i.id, i.expense_date, i.description, i.amount, COALESCE(cat.name, 'Uncategorised') AS category, COALESCE(NULLIF(cat.group_name, ''), cat.name, 'Uncategorised') AS cat_group, cat.yearly_budget, pr.name AS project, c.source,
                         c.id AS claim_id, c.claim_no, c.title, c.status, c.pay_method, c.pay_ref, c.paid_at, c.decided_at,
                         u.name AS employee, u.department, a.name AS approver, f.name AS fund, pm.name AS pay_name
                    FROM claim_items i JOIN claims c ON c.id = i.claim_id JOIN users u ON u.id = c.user_id
-                   LEFT JOIN categories cat ON cat.id = i.category_id LEFT JOIN users a ON a.id = c.decided_by LEFT JOIN petty_funds f ON f.id = c.fund_id LEFT JOIN payment_methods pm ON pm.key = c.pay_method
+                   LEFT JOIN categories cat ON cat.id = i.category_id LEFT JOIN users a ON a.id = c.decided_by LEFT JOIN petty_funds f ON f.id = c.fund_id LEFT JOIN payment_methods pm ON pm.key = c.pay_method LEFT JOIN projects pr ON pr.id = i.project_id
                   WHERE ${where.join(' AND ')} ORDER BY i.expense_date, c.claim_no, i.sort`, p);
 }
 
@@ -134,10 +149,12 @@ export async function report(user: PublicUser, f: ReportFilter) {
     claims: new Set(rows.map((r) => r.claim_id)).size,
     byMonth,
     byCategory: group(rows, (r) => r.category).map((g) => ({ ...g, budget: budgets.find((b) => b.name === g.name)?.yearly_budget ?? null })),
+    byGroup: byGroup(rows.map((r) => ({ group: r.cat_group, category: r.category, amount: r.amount }))),
+    byProject: group(rows.filter((r) => r.project), (r) => r.project),
     byEmployee: group(rows, (r) => r.employee),
     byDepartment: group(rows, (r) => r.department || '—'),
     rows: rows.map((r) => ({ id: r.id, date: r.expense_date, claimId: r.claim_id, claimNo: r.claim_no, title: r.title, employee: r.employee, department: r.department,
-      category: r.category, description: r.description, amount: r.amount, status: r.status })),
+      category: r.category, group: r.cat_group, project: r.project || '', source: r.source, description: r.description, amount: r.amount, status: r.status })),
     advances: advances.map((a) => ({ id: a.id, advanceNo: a.claim_no, title: a.title, employee: a.employee, status: a.status, amount: a.total,
       requested: a.req_day, disbursed: a.paid_day, settledBy: a.settle_no || '', settleClaimId: a.settle_id || null, expenses: a.settle_total ?? null,
       difference: a.settle_pay ?? null })),
@@ -189,15 +206,15 @@ export async function reportXlsx(user: PublicUser, f: ReportFilter) {
   const items = wb.addWorksheet('Expense items');
   head(items, 'Expense items', [
     { header: 'Date', key: 'd', width: 12 }, { header: 'Claim no', key: 'n', width: 16 }, { header: 'Employee', key: 'e', width: 20 },
-    { header: 'Department', key: 'dep', width: 16 }, { header: 'Category', key: 'c', width: 20 }, { header: 'Description', key: 'x', width: 40 },
-    { header: 'Amount', key: 'a', width: 14, money: true }, { header: 'Status', key: 's', width: 11 }, { header: 'Approved by', key: 'ap', width: 18 },
+    { header: 'Department', key: 'dep', width: 16 }, { header: 'Group', key: 'g', width: 20 }, { header: 'Category', key: 'c', width: 20 }, { header: 'Project', key: 'p', width: 16 },
+    { header: 'Description', key: 'x', width: 40 }, { header: 'Amount', key: 'a', width: 14, money: true }, { header: 'Status', key: 's', width: 11 }, { header: 'Approved by', key: 'ap', width: 18 },
     { header: 'Paid by', key: 'pm', width: 22 },
   ]);
   for (const r of rows) {
-    items.addRow([r.expense_date, r.claim_no, r.employee, r.department, r.category, r.description, r.amount, r.status, r.approver || '',
+    items.addRow([r.expense_date, r.claim_no, r.employee, r.department, r.cat_group, r.category, r.project || '', r.description, r.amount, r.status, r.approver || '',
       r.pay_method ? `${r.pay_name || r.pay_method}${r.fund ? ' · ' + r.fund : ''}` : '']);
   }
-  const tr = items.addRow(['', '', '', '', '', 'TOTAL', rows.reduce((t, r) => t + r.amount, 0)]);
+  const tr = items.addRow(['', '', '', '', '', '', '', 'TOTAL', rows.reduce((t, r) => t + r.amount, 0)]);
   tr.font = { bold: true };
 
   const claims = wb.addWorksheet('Claims');
@@ -213,9 +230,26 @@ export async function reportXlsx(user: PublicUser, f: ReportFilter) {
       c.paid_at ? new Date(c.paid_at).toISOString().slice(0, 10) : '', c.pay_name || c.pay_method || '', c.pay_ref || '']);
   }
 
-  const cat = wb.addWorksheet('By category');
-  head(cat, 'Totals by category', [{ header: 'Category', key: 'c', width: 26 }, { header: 'Items', key: 'n', width: 8 }, { header: 'Total', key: 't', width: 16, money: true }]);
-  for (const g of group(rows, (r) => r.category)) cat.addRow([g.name, g.count, g.total]);
+  const cat = wb.addWorksheet('Categories of expense');
+  head(cat, 'Categories of expense', [{ header: 'Catagories', key: 'c', width: 30 }, { header: 'Items', key: 'n', width: 8 }, { header: 'Expense', key: 't', width: 16, money: true }, { header: '% Mark', key: 'p', width: 10 }]);
+  const groups = byGroup(rows.map((r) => ({ group: r.cat_group, category: r.category, amount: r.amount })));
+  for (const g of groups) { const r = cat.addRow([g.name, g.count, g.total, g.pct]); r.font = { bold: true }; r.getCell(4).numFmt = '0.0%'; }
+  const gt = cat.addRow(['Total', rows.length, rows.reduce((t, r) => t + r.amount, 0), 1]); gt.font = { bold: true }; gt.getCell(4).numFmt = '0%';
+  cat.addRow([]);
+  for (const g of groups.filter((x) => x.categories.length > 1 || x.categories[0]?.name !== x.name)) {
+    cat.addRow([g.name]).font = { bold: true, italic: true };
+    for (const c of g.categories) { const r = cat.addRow([`   ${c.name}`, '', c.total, g.total ? c.total / g.total : 0]); r.getCell(4).numFmt = '0.0%'; }
+  }
+
+  const projRows = rows.filter((r) => r.project);
+  if (projRows.length) {
+    const pj = wb.addWorksheet('By project');
+    head(pj, 'Project expenses', [{ header: 'Project', key: 'p', width: 22 }, { header: 'Date', key: 'd', width: 12 }, { header: 'Description of Transaction', key: 'x', width: 42 }, { header: 'Claim no', key: 'n', width: 16 }, { header: 'Total', key: 't', width: 16, money: true }]);
+    for (const g of group(projRows, (r) => r.project)) {
+      for (const r of projRows.filter((x) => x.project === g.name)) pj.addRow([g.name, r.expense_date, r.description, r.claim_no, r.amount]);
+      pj.addRow(['', '', `Total ${g.name}`, '', g.total]).font = { bold: true };
+    }
+  }
 
   const emp = wb.addWorksheet('By employee');
   head(emp, 'Totals by employee', [{ header: 'Employee', key: 'e', width: 26 }, { header: 'Items', key: 'n', width: 8 }, { header: 'Total', key: 't', width: 16, money: true }]);

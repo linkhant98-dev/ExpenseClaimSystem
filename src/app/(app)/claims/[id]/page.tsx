@@ -102,7 +102,7 @@ export default function ClaimPage() {
                   {c.items?.map((i) => (
                     <tr key={i.id}>
                       <td className="small" style={{ whiteSpace: 'nowrap' }}>{fmtDate(i.expenseDate)}</td>
-                      <td><div>{i.description}</div>{i.categoryName && <div className="tiny muted">{i.categoryName}</div>}</td>
+                      <td><div>{i.description}</div>{(i.categoryName || i.projectName) && <div className="tiny muted">{[i.categoryName, i.projectName && `Project: ${i.projectName}`].filter(Boolean).join(' · ')}</div>}</td>
                       <td className="right num" style={{ fontWeight: 600 }}>{money(i.amount)}</td>
                     </tr>
                   ))}

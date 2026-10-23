@@ -46,6 +46,19 @@ export async function savePayMethod(b: { name: string; refLabel: string; active:
     [k, b.name.trim(), b.refLabel.trim() || 'Reference', b.active]);
 }
 
+/* ---------- projects (the "MPT Project" sheet: expenses tagged to a client project) ---------- */
+export interface Project { id: string; name: string; active: boolean; used: number }
+export async function listProjects(all = true): Promise<Project[]> {
+  return (await q<Row>(`SELECT p.*, (SELECT count(*)::int FROM claim_items i WHERE i.project_id = p.id) AS used FROM projects p ${all ? '' : 'WHERE p.active'} ORDER BY p.active DESC, p.name`))
+    .map((r) => ({ id: r.id, name: r.name, active: r.active, used: r.used }));
+}
+export async function saveProject(b: { name: string; active: boolean }, id?: string) {
+  if (id) {
+    const r = await one('UPDATE projects SET name = $2, active = $3 WHERE id = $1 RETURNING id', [id, b.name.trim(), b.active]);
+    if (!r) throw new HttpError(404, 'not_found', 'Project not found.');
+  } else await q('INSERT INTO projects (name, active) VALUES ($1, $2)', [b.name.trim(), b.active]);
+}
+
 /* ---------- claim numbers ---------- */
 /** The next free claim number (for a date, so demo claims from last year get last year's numbers). Skips numbers already used. */
 export async function nextClaimNo(db: Db, now = new Date(), kind: 'claim' | 'advance' = 'claim') {

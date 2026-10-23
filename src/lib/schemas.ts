@@ -10,6 +10,7 @@ export const ClaimSchema = z.object({
   items: z.array(z.object({
     expenseDate: date,
     categoryId: id.nullable().default(null),
+    projectId: id.nullable().default(null),
     description: z.string().trim().min(1, 'required').max(500),
     amount: z.number().positive('must be more than 0').max(1e11),
   })).max(100).default([]),
@@ -51,6 +52,14 @@ export const TxnSchema = z.object({
   note: z.string().max(500).default(''),
 });
 
+export const CashExpenseSchema = z.object({
+  date,
+  description: z.string().trim().min(1, 'required').max(500),
+  categoryId: id.nullable().default(null),
+  projectId: id.nullable().default(null),
+  amount: z.number().positive('must be more than 0').max(1e11),
+});
+
 export const UserSchema = z.object({
   username: z.string().trim().min(2).max(50).regex(/^[a-zA-Z0-9._-]+$/, 'letters, numbers, . _ - only'),
   name: z.string().trim().min(1).max(100),
@@ -75,6 +84,7 @@ export const ProfileSchema = z.object({
 
 export const CategorySchema = z.object({
   name: z.string().trim().min(1).max(100),
+  group: z.string().trim().max(100).default(''),
   yearlyBudget: z.number().min(0).nullable().default(null),
   active: z.boolean().default(true),
 });

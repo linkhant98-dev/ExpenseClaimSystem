@@ -48,50 +48,50 @@ export const DEMO_PASSWORD = 'demo123';
 type Tpl = [string, string, number, number, string];
 const T: Record<string, Tpl[]> = {
   travel: [
-    ['Travel', 'Flight Yangon – Mandalay return', 180000, 320000, 'Golden Wings Airways'],
-    ['Travel', 'Express bus Yangon – Mandalay', 28000, 60000, 'Shwe Mandalar Express'],
-    ['Travel', 'Flight Yangon – Naypyitaw return', 160000, 280000, 'Golden Wings Airways'],
-    ['Accommodation', 'Hotel, 2 nights', 90000, 260000, 'Hillview Business Hotel'],
-    ['Accommodation', 'Hotel, 1 night', 45000, 130000, 'Riverside Inn'],
+    ['Trip', 'Flight Yangon – Mandalay return', 180000, 320000, 'Golden Wings Airways'],
+    ['Trip', 'Express bus Yangon – Mandalay', 28000, 60000, 'Shwe Mandalar Express'],
+    ['Trip', 'Flight Yangon – Naypyitaw return', 160000, 280000, 'Golden Wings Airways'],
+    ['Trip', 'Hotel, 2 nights', 90000, 260000, 'Hillview Business Hotel'],
+    ['Trip', 'Hotel, 1 night', 45000, 130000, 'Riverside Inn'],
   ],
   local: [
-    ['Transport / Taxi', 'Taxi to client office', 4000, 18000, 'City Taxi Service'],
-    ['Transport / Taxi', 'Ride-hailing, client visits (several trips)', 15000, 48000, 'RideNow'],
-    ['Transport / Taxi', 'Parking fees', 2000, 8000, 'Downtown Parking'],
+    ['Transportation', 'Taxi to client office', 4000, 18000, 'City Taxi Service'],
+    ['Transportation', 'Ride-hailing, client visits (several trips)', 15000, 48000, 'RideNow'],
+    ['Transportation', 'Parking fees', 2000, 8000, 'Downtown Parking'],
   ],
   meals: [
-    ['Meals', 'Lunch with client', 25000, 120000, 'Royal Garden Restaurant'],
-    ['Meals', 'Working dinner, project team', 60000, 180000, 'Teak House Kitchen'],
-    ['Meals', 'Meals during business trip', 15000, 60000, 'Various'],
-    ['Client Entertainment', 'Dinner for distributor meeting', 150000, 480000, 'Lotus Palace'],
+    ['Entertainment', 'Lunch with client', 25000, 120000, 'Royal Garden Restaurant'],
+    ['Entertainment', 'Working dinner, project team', 60000, 180000, 'Teak House Kitchen'],
+    ['Entertainment', 'Meals during business trip', 15000, 60000, 'Various'],
+    ['Entertainment', 'Dinner for distributor meeting', 150000, 480000, 'Lotus Palace'],
   ],
   ops: [
-    ['Fuel', 'Diesel for delivery van', 60000, 190000, 'Shwe Fuel Station'],
-    ['Fuel', 'Generator diesel, warehouse', 90000, 260000, 'Shwe Fuel Station'],
-    ['Repairs & Maintenance', 'Van service and brake pads', 120000, 420000, 'Myanmar Auto Care'],
-    ['Repairs & Maintenance', 'Warehouse roof leak repair', 250000, 900000, 'Build Right Contractors'],
-    ['Office Supplies', 'Packing tape and cartons', 20000, 85000, 'Paper Plus Stationery'],
+    ['Transportation', 'Diesel for delivery van', 60000, 190000, 'Shwe Fuel Station'],
+    ['Transportation', 'Generator diesel, warehouse', 90000, 260000, 'Shwe Fuel Station'],
+    ['Others', 'Van service and brake pads', 120000, 420000, 'Myanmar Auto Care'],
+    ['Others', 'Warehouse roof leak repair', 250000, 900000, 'Build Right Contractors'],
+    ['Office Supply', 'Packing tape and cartons', 20000, 85000, 'Paper Plus Stationery'],
   ],
   it: [
-    ['Phone & Internet', 'Mobile data top-up', 10000, 40000, 'Telecom Shop'],
-    ['Phone & Internet', 'Office internet, extra bandwidth', 60000, 150000, 'FiberNet'],
-    ['Office Supplies', 'Keyboard and mouse', 35000, 90000, 'Tech Corner'],
-    ['Office Supplies', 'Network switch', 180000, 420000, 'Tech Corner'],
-    ['Training', 'Online cloud certification course', 150000, 450000, 'LearnPro Academy'],
+    ['Tower & Electric Bill', 'Mobile data top-up', 10000, 40000, 'Telecom Shop'],
+    ['Tower & Electric Bill', 'Office internet, extra bandwidth', 60000, 150000, 'FiberNet'],
+    ['Computer Repair', 'Keyboard and mouse', 35000, 90000, 'Tech Corner'],
+    ['Computer Repair', 'Network switch', 180000, 420000, 'Tech Corner'],
+    ['Others', 'Online cloud certification course', 150000, 450000, 'LearnPro Academy'],
   ],
   office: [
-    ['Office Supplies', 'A4 paper and printer toner', 45000, 180000, 'Paper Plus Stationery'],
-    ['Office Supplies', 'Stationery for the office', 12000, 60000, 'Paper Plus Stationery'],
+    ['Office Supply', 'A4 paper and printer toner', 45000, 180000, 'Paper Plus Stationery'],
+    ['Office Supply', 'Stationery for the office', 12000, 60000, 'Paper Plus Stationery'],
     ['Others', 'Courier, documents to Mandalay', 8000, 25000, 'Express Courier'],
   ],
   marketing: [
-    ['Client Entertainment', 'Trade fair booth snacks and drinks', 80000, 250000, 'Event Catering Co.'],
-    ['Office Supplies', 'Brochure printing', 150000, 520000, 'PrintHouse'],
-    ['Travel', 'Trade fair travel', 120000, 300000, 'Golden Wings Airways'],
+    ['Entertainment', 'Trade fair booth snacks and drinks', 80000, 250000, 'Event Catering Co.'],
+    ['Office Supply', 'Brochure printing', 150000, 520000, 'PrintHouse'],
+    ['Trip', 'Trade fair travel', 120000, 300000, 'Golden Wings Airways'],
   ],
   hr: [
-    ['Training', 'Staff first-aid training', 200000, 500000, 'SafeWork Training Centre'],
-    ['Meals', 'New staff welcome lunch', 60000, 160000, 'Royal Garden Restaurant'],
+    ['Others', 'Staff first-aid training', 200000, 500000, 'SafeWork Training Centre'],
+    ['Entertainment', 'New staff welcome lunch', 60000, 160000, 'Royal Garden Restaurant'],
     ['Others', 'Recruitment ad, job portal', 50000, 150000, 'JobLink'],
   ],
 };
@@ -116,12 +116,12 @@ const TITLE: Record<string, string[]> = {
 };
 /** Larger recent claims; waitLevel = the level (0-based) the claim is waiting at. */
 const BIG: { who: string; daysAgo: number; title: string; merchant: string; status: 'submitted' | 'approved' | 'paid'; waitLevel?: number; items: [string, string, number][] }[] = [
-  { who: 'su', daysAgo: 6, title: 'Laptops for support team', merchant: 'Tech Corner', status: 'submitted', waitLevel: 2, items: [['Office Supplies', '3 laptops for the support team', 7350000]] },
-  { who: 'may', daysAgo: 4, title: 'Trade fair stand – November', merchant: 'Event Catering Co.', status: 'submitted', waitLevel: 1, items: [['Client Entertainment', 'Stand catering, 3 days', 420000], ['Office Supplies', 'Banners and brochures', 680000], ['Travel', 'Team travel to venue', 240000]] },
-  { who: 'naing', daysAgo: 3, title: 'Generator service', merchant: 'Myanmar Auto Care', status: 'submitted', waitLevel: 1, items: [['Repairs & Maintenance', 'Generator full service and parts', 1150000]] },
-  { who: 'aye', daysAgo: 2, title: 'Mandalay distributor tour', merchant: 'Golden Wings Airways', status: 'submitted', waitLevel: 0, items: [['Travel', 'Flight Yangon – Mandalay return', 265000], ['Accommodation', 'Hotel, 3 nights', 315000], ['Meals', 'Distributor dinner', 185000]] },
-  { who: 'zaw', daysAgo: 40, title: 'Forklift repair', merchant: 'Heavy Equipment Services', status: 'paid', items: [['Repairs & Maintenance', 'Forklift engine overhaul', 2650000]] },
-  { who: 'hla', daysAgo: 12, title: 'Warehouse racking', merchant: 'Build Right Contractors', status: 'approved', items: [['Repairs & Maintenance', 'Extra racking, Mandalay warehouse', 1480000]] },
+  { who: 'su', daysAgo: 6, title: 'Laptops for support team', merchant: 'Tech Corner', status: 'submitted', waitLevel: 2, items: [['New Computer', '3 laptops for the support team', 7350000]] },
+  { who: 'may', daysAgo: 4, title: 'Trade fair stand – November', merchant: 'Event Catering Co.', status: 'submitted', waitLevel: 1, items: [['Entertainment', 'Stand catering, 3 days', 420000], ['Office Supply', 'Banners and brochures', 680000], ['Trip', 'Team travel to venue', 240000]] },
+  { who: 'naing', daysAgo: 3, title: 'Generator service', merchant: 'Myanmar Auto Care', status: 'submitted', waitLevel: 1, items: [['Others', 'Generator full service and parts', 1150000]] },
+  { who: 'aye', daysAgo: 2, title: 'Mandalay distributor tour', merchant: 'Golden Wings Airways', status: 'submitted', waitLevel: 0, items: [['Trip', 'Flight Yangon – Mandalay return', 265000], ['Trip', 'Hotel, 3 nights', 315000], ['Entertainment', 'Distributor dinner', 185000]] },
+  { who: 'zaw', daysAgo: 40, title: 'Forklift repair', merchant: 'Heavy Equipment Services', status: 'paid', items: [['Others', 'Forklift engine overhaul', 2650000]] },
+  { who: 'hla', daysAgo: 12, title: 'Warehouse racking', merchant: 'Build Right Contractors', status: 'approved', items: [['Others', 'Extra racking, Mandalay warehouse', 1480000]] },
 ];
 const REJECT = ['Please attach the hotel invoice, not the booking screenshot.', 'Receipt is not readable — please upload a clearer photo.',
   'Client name missing in the description.', 'This is over the meal limit; please split personal items.', 'Duplicate of an earlier claim.'];
@@ -171,6 +171,7 @@ async function removeDemo(db: PoolClient) {
   await q(`UPDATE claims SET advance_id = NULL WHERE advance_id IN (SELECT c.id FROM claims c JOIN users u ON u.id = c.user_id WHERE u.demo)`, [], db);
   await q(`DELETE FROM claims WHERE user_id IN (SELECT id FROM users WHERE demo)`, [], db);
   await q(`DELETE FROM petty_funds WHERE demo`, [], db);
+  await q(`DELETE FROM projects WHERE demo AND NOT EXISTS (SELECT 1 FROM claim_items i WHERE i.project_id = projects.id)`, [], db);
   await q(`DELETE FROM approval_rules WHERE demo`, [], db);
   await q(`DELETE FROM users WHERE demo`, [], db);
   await q(`DELETE FROM roles WHERE demo AND NOT EXISTS (SELECT 1 FROM users u WHERE u.role = roles.key)`, [], db);
@@ -197,7 +198,7 @@ async function loadDemo(db: PoolClient) {
   await q(`INSERT INTO payment_methods (key, name, kind, ref_label, sort, demo) VALUES
              ('kbzpay', 'KBZPay', 'other', 'Transaction ID', 10, true), ('wavemoney', 'Wave Money', 'other', 'Transaction ID', 11, true)
            ON CONFLICT (key) DO NOTHING`, [], db);
-  const BUDGET: Record<string, number> = { Travel: 9000000, Meals: 4500000, 'Transport / Taxi': 2500000, Fuel: 6000000, 'Office Supplies': 3500000, 'Repairs & Maintenance': 5000000, Training: 3000000, 'Client Entertainment': 4000000 };
+  const BUDGET: Record<string, number> = { Trip: 12000000, Entertainment: 8000000, Transportation: 8500000, 'Office Supply': 3500000, 'Computer Repair': 2500000, 'Tower & Electric Bill': 6000000, Others: 7000000 };
   for (const [n, b] of Object.entries(BUDGET)) await q(`UPDATE categories SET yearly_budget = $2, demo_budget = true WHERE name = $1 AND yearly_budget IS NULL`, [n, b], db);
   const cats = Object.fromEntries((await q<Row>('SELECT id, name FROM categories', [], db)).map((r) => [r.name, r.id as string]));
 
@@ -372,12 +373,12 @@ async function loadDemo(db: PoolClient) {
   /* ---- Cash advances: every state, each with its settlement claim where there is one ---- */
   type AdvState = 'submitted' | 'approved' | 'outstanding' | 'settled' | 'settling';
   const ADV: { who: string; daysAgo: number; title: string; amount: number; state: AdvState; spend?: [string, string, number][] }[] = [
-    { who: 'aye', daysAgo: 150, title: 'Advance – Naypyitaw trade fair', amount: 900000, state: 'settled', spend: [['Travel', 'Flight Yangon – Naypyitaw return', 230000], ['Accommodation', 'Hotel, 3 nights', 360000], ['Client Entertainment', 'Buyer dinner', 285000]] },
-    { who: 'zaw', daysAgo: 110, title: 'Advance – warehouse repairs materials', amount: 600000, state: 'settled', spend: [['Repairs & Maintenance', 'Roofing sheets and screws', 452000], ['Repairs & Maintenance', 'Labour, 3 days', 180000]] },
-    { who: 'min', daysAgo: 80, title: 'Advance – Mandalay customer visits', amount: 500000, state: 'settled', spend: [['Travel', 'Express bus return', 56000], ['Accommodation', 'Hotel, 2 nights', 190000], ['Meals', 'Meals and client lunch', 148000], ['Transport / Taxi', 'Taxis in Mandalay', 61000]] },
-    { who: 'may', daysAgo: 60, title: 'Advance – product launch event', amount: 1500000, state: 'settled', spend: [['Client Entertainment', 'Event catering', 820000], ['Office Supplies', 'Banners and printing', 540000], ['Transport / Taxi', 'Equipment transport', 140000]] },
+    { who: 'aye', daysAgo: 150, title: 'Advance – Naypyitaw trade fair', amount: 900000, state: 'settled', spend: [['Trip', 'Flight Yangon – Naypyitaw return', 230000], ['Trip', 'Hotel, 3 nights', 360000], ['Entertainment', 'Buyer dinner', 285000]] },
+    { who: 'zaw', daysAgo: 110, title: 'Advance – warehouse repairs materials', amount: 600000, state: 'settled', spend: [['Others', 'Roofing sheets and screws', 452000], ['Others', 'Labour, 3 days', 180000]] },
+    { who: 'min', daysAgo: 80, title: 'Advance – Mandalay customer visits', amount: 500000, state: 'settled', spend: [['Trip', 'Express bus return', 56000], ['Trip', 'Hotel, 2 nights', 190000], ['Entertainment', 'Meals and client lunch', 148000], ['Transportation', 'Taxis in Mandalay', 61000]] },
+    { who: 'may', daysAgo: 60, title: 'Advance – product launch event', amount: 1500000, state: 'settled', spend: [['Entertainment', 'Event catering', 820000], ['Office Supply', 'Banners and printing', 540000], ['Transportation', 'Equipment transport', 140000]] },
     { who: 'naing', daysAgo: 45, title: 'Advance – Bago delivery run', amount: 300000, state: 'outstanding' },
-    { who: 'phyo', daysAgo: 12, title: 'Advance – Taunggyi distributor visit', amount: 650000, state: 'settling', spend: [['Travel', 'Flight Yangon – Heho return', 298000], ['Accommodation', 'Hotel, 2 nights', 176000], ['Meals', 'Distributor dinner', 132000]] },
+    { who: 'phyo', daysAgo: 12, title: 'Advance – Taunggyi distributor visit', amount: 650000, state: 'settling', spend: [['Trip', 'Flight Yangon – Heho return', 298000], ['Trip', 'Hotel, 2 nights', 176000], ['Entertainment', 'Distributor dinner', 132000]] },
     { who: 'ei', daysAgo: 9, title: 'Advance – network cabling for new office', amount: 450000, state: 'outstanding' },
     { who: 'aye', daysAgo: 3, title: 'Advance – Mawlamyine market survey', amount: 400000, state: 'submitted' },
     { who: 'zaw', daysAgo: 2, title: 'Advance – generator spare parts', amount: 750000, state: 'approved' },
@@ -460,7 +461,48 @@ async function loadDemo(db: PoolClient) {
 
   // A monthly cash count that was slightly short, as happens in real life.
   await txn('hq', 'adjust', -3500, iso(new Date(todayD.getTime() - 35 * DAY)), 'Monthly cash count: short by coins', 'nilar');
-  return { people: PEOPLE.length, claims: made };
+
+  /* The Cash Book: small office expenses the custodian pays straight from the cash (like the company's Sept 2026 Cashbook),
+     some for a project, over the last four months, with cash income whenever the cash runs low. */
+  const projectId: Record<string, string> = {};
+  for (const name of ['MPT Project', 'Solar EPC – Bago']) {
+    await q(`INSERT INTO projects (name, demo) VALUES ($1, true) ON CONFLICT (name) DO NOTHING`, [name], db);
+    projectId[name] = (await one<Row>('SELECT id FROM projects WHERE name = $1', [name], db))!.id;
+  }
+  const CB: [string, string, number, number, string?][] = [
+    ['Transportation', 'Taxi charges (Office to MPT)', 8000, 15000, 'MPT Project'], ['Transportation', 'Taxi charges (MPT to Office)', 8000, 15000, 'MPT Project'],
+    ['Transportation', 'Taxi charges (Office to Bank)', 6000, 12000], ['Transportation', 'Deli fees (documents to client)', 3000, 6000],
+    ['Kitchen Supply', 'Coffee mix and sugar for office', 18000, 42000], ['Kitchen Supply', 'Drinking water (20 L bottles)', 6000, 15000],
+    ['Office Supply', 'A4 paper and pens', 15000, 45000], ['Office Supply', 'Printer toner', 45000, 95000], ['Office Furniture', 'Office chair', 85000, 160000],
+    ['Computer Repair', 'Laptop keyboard replacement', 45000, 90000], ['Tower & Electric Bill', 'Electric bill (office)', 120000, 260000],
+    ['Electric (EPC)', 'Cable and breakers for site', 60000, 180000, 'Solar EPC – Bago'], ['Trip', 'Bus ticket to Bago site', 12000, 25000, 'Solar EPC – Bago'],
+    ['Entertainment', 'Snacks for client meeting', 15000, 45000], ['Project Expense', 'Site survey materials', 30000, 90000, 'MPT Project'], ['Others', 'Photocopy and binding', 5000, 15000],
+  ];
+  let made2 = 0;
+  for (let m = 3; m >= 0; m--) {
+    const ms = new Date(Date.UTC(todayD.getUTCFullYear(), todayD.getUTCMonth() - m, 1));
+    const dim = new Date(Date.UTC(ms.getUTCFullYear(), ms.getUTCMonth() + 1, 0)).getUTCDate();
+    const n = 14 + Math.floor(R() * 8);
+    const days = Array.from({ length: n }, () => 1 + Math.floor(R() * dim)).sort((a, b) => a - b);
+    for (const dom of days) {
+      const d = new Date(ms.getTime() + (dom - 1) * DAY);
+      if (d > todayD) continue;
+      const day = iso(d);
+      const [cat, desc, lo, hi, proj] = pick(CB);
+      const amount = between(lo, hi, 500);
+      if (bal.hq < amount + 300000) await txn('hq', 'topup', 2500000 - bal.hq, day, `Cheque CHQ-${cheque++}`, 'thandar');
+      const ym = day.slice(0, 7).replace('-', '');
+      const k = (await one<Row>(`INSERT INTO claim_counters (scope, n) VALUES ($1, 1) ON CONFLICT (scope) DO UPDATE SET n = claim_counters.n + 1 RETURNING n`, [`cashbook:${ym}`], db))!.n;
+      const paid = at(day, 11);
+      const cl = (await one<Row>(`INSERT INTO claims (claim_no, source, user_id, title, status, total, created_at, updated_at, submitted_at, decided_at, decided_by, paid_at, paid_by, pay_method, fund_id, pay_amount)
+                                  VALUES ($1,'cashbook',$2,$3,'paid',$4,$5,$5,$5,$5,$2,$5,$2,'petty_cash',$6,$4) RETURNING id`, [`CB-${ym}-${String(k).padStart(3, '0')}`, ids.nilar, desc, amount, paid, funds.hq], db))!.id as string;
+      await q('INSERT INTO claim_items (claim_id, expense_date, category_id, project_id, description, amount) VALUES ($1,$2,$3,$4,$5,$6)', [cl, day, cats[cat] ?? null, proj ? projectId[proj] : null, desc, amount], db);
+      await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, at) VALUES ($1,$2,'Nilar Aung','Recorded in the cash book',$3)`, [cl, ids.nilar, paid], db);
+      await txn('hq', 'payout', -amount, day, desc, 'nilar', cl);
+      made2++;
+    }
+  }
+  return { people: PEOPLE.length, claims: made + made2 };
 }
 
 export type DemoAction = 'load' | 'reset' | 'remove';

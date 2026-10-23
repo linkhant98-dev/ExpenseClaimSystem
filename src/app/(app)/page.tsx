@@ -12,6 +12,7 @@ interface Dash {
   byMonth: { month: string; spent: number; pending: number }[];
   advances: { outstanding: { count: number; total: number }; pending: { count: number; total: number }; issued: { count: number; total: number }; settled: { count: number; total: number }; overdue: number };
   byCategory: { name: string; total: number; budget: number | null }[];
+  byGroup: { name: string; total: number; pct: number }[];
   years: { year: number; total: number; claims: number }[];
   status: Record<string, { count: number; total: number }>;
   toApprove: { count: number; total: number }; funds: Fund[]; recent: Claim[];
@@ -75,14 +76,14 @@ export default function Dashboard() {
               <MonthBars data={data.byMonth.map((m) => ({ a: m.spent, b: m.pending }))} labels={monthLabels(data.byMonth.map((m) => m.month))} fmt={fmtShort} highlight={thisMonth >= 0 ? thisMonth : undefined} onPick={(i) => setPeriod(monthPeriod(data.byMonth[i].month))} />
             </div>
             <div className="card card-pad stack-sm">
-              <h2>By category</h2>
-              {data.byCategory.length === 0 ? <div className="muted small">No approved spending in this period.</div> : data.byCategory.slice(0, 7).map((c) => {
-                const pct = c.budget ? (c.total / c.budget) * 100 : (c.total / data.byCategory[0].total) * 100;
+              <div className="row between"><h2>Categories of expense</h2><span className="tiny muted">% mark</span></div>
+              {data.byGroup.length === 0 ? <div className="muted small">No approved spending in this period.</div> : data.byGroup.slice(0, 8).map((g) => {
+                const budget = data.byCategory.find((c) => c.name === g.name)?.budget ?? null;
+                const over = budget !== null && g.total > budget;
                 return (
-                  <div key={c.name}>
-                    <div className="row between small"><span className="ellipsis">{c.name}</span><span className="num" style={{ fontWeight: 600 }}>{money(c.total)}</span></div>
-                    <div className={`meter${c.budget && c.total > c.budget ? ' over' : ''}`}><div style={{ width: `${Math.min(100, pct)}%` }} /></div>
-                    {c.budget ? <div className="tiny muted">{Math.round(pct)}% of {money(c.budget)} budget</div> : null}
+                  <div key={g.name}>
+                    <div className="row between small"><span className="ellipsis">{g.name}</span><span><span className="num" style={{ fontWeight: 600 }}>{money(g.total)}</span> <span className="muted num" style={{ display: 'inline-block', minWidth: 44, textAlign: 'right' }}>{(g.pct * 100).toFixed(1)}%</span></span></div>
+                    <div className={`meter${over ? ' over' : ''}`}><div style={{ width: `${Math.min(100, g.pct * 100)}%` }} /></div>
                   </div>
                 );
               })}

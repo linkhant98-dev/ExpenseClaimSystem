@@ -9,12 +9,13 @@ import { downloadReceiptsZip } from '@/lib/receipts';
 import type { ClaimStatus, PublicUser } from '@/lib/types';
 
 interface G { name: string; total: number; count: number; budget?: number | null }
+export interface GroupTotal { name: string; total: number; count: number; pct: number; categories: { name: string; total: number }[] }
 interface Report {
   total: number; claims: number; byMonth: { month: string; total: number; count: number }[];
   advances: { id: string; advanceNo: string; title: string; employee: string; status: ClaimStatus; amount: number; requested: string; disbursed: string | null; settledBy: string; settleClaimId: string | null; expenses: number | null; difference: number | null }[];
   advanceTotals: { issued: number; outstanding: number; settled: number };
-  byCategory: G[]; byEmployee: G[]; byDepartment: G[];
-  rows: { id: string; date: string; claimId: string; claimNo: string; title: string; employee: string; category: string; description: string; amount: number; status: ClaimStatus }[];
+  byCategory: G[]; byGroup: GroupTotal[]; byProject: G[]; byEmployee: G[]; byDepartment: G[];
+  rows: { id: string; date: string; claimId: string; claimNo: string; title: string; employee: string; category: string; group: string; project: string; source: string; description: string; amount: number; status: ClaimStatus }[];
 }
 
 export default function Reports() {
@@ -78,7 +79,7 @@ export default function Reports() {
             <Kpi label="Total spent" value={money(data.total)} sub={label} />
             <Kpi label="Claims" value={data.claims} sub={`${data.rows.length} item(s)`} />
             <Kpi label="Average per month" value={money(data.total / months)} sub={`${months} month(s)`} />
-            <Kpi label="Top category" value={data.byCategory[0]?.name ?? '—'} sub={data.byCategory[0] ? money(data.byCategory[0].total) : ''} />
+            <Kpi label="Top category" value={data.byGroup[0]?.name ?? '—'} sub={data.byGroup[0] ? `${money(data.byGroup[0].total)} · ${(data.byGroup[0].pct * 100).toFixed(1)}%` : ''} />
           </div>
 
           {data.byMonth.length > 1 && (
@@ -88,8 +89,12 @@ export default function Reports() {
             </div>
           )}
 
+          <div className="grid halves" style={{ alignItems: 'start' }}>
+            <GroupTable groups={data.byGroup} money={money} />
+            <Breakdown title="By category (budget)" rows={data.byCategory} money={money} budgets={months >= 12} />
+          </div>
           <div className="grid halves">
-            <Breakdown title="By category" rows={data.byCategory} money={money} budgets={months >= 12} />
+            {data.byProject.length > 0 && <Breakdown title="By project" rows={data.byProject} money={money} />}
             <Breakdown title={mgr ? 'By employee' : 'By department'} rows={mgr ? data.byEmployee : data.byDepartment} money={money} />
           </div>
 
@@ -135,7 +140,7 @@ export default function Reports() {
                         <td className="small" style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.date)}</td>
                         <td className="small"><Link href={`/claims/${r.claimId}`}>{r.claimNo}</Link></td>
                         {mgr && <td className="small">{r.employee}</td>}
-                        <td className="small">{r.category}</td>
+                        <td className="small">{r.group && r.group !== r.category ? <span className="muted">{r.group} › </span> : null}{r.category}{r.project && <div className="tiny muted">Project: {r.project}</div>}</td>
                         <td className="small">{r.description}</td>
                         <td><StatusBadge status={r.status} /></td>
                         <td className="right num" style={{ fontWeight: 600 }}>{money(r.amount)}</td>
@@ -148,6 +153,34 @@ export default function Reports() {
             )}
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+/** "Categories of expense": each group's total and % mark, opened to show its categories. */
+function GroupTable({ groups, money, title = 'Categories of expense' }: { groups: GroupTotal[]; money: (n: number) => string; title?: string }) {
+  const [open, setOpen] = useState<string>('');
+  const total = groups.reduce((t, g) => t + g.total, 0);
+  return (
+    <div className="card">
+      <div className="card-head"><h2>{title}</h2><span className="num" style={{ fontWeight: 700 }}>{money(total)}</span></div>
+      {groups.length === 0 ? <div className="card-pad muted small">Nothing yet.</div> : (
+        <table className="table">
+          <thead><tr><th>Catagories</th><th className="right">Expense</th><th className="right">% Mark</th></tr></thead>
+          <tbody>{groups.map((g) => {
+            const many = g.categories.length > 1 || g.categories[0]?.name !== g.name;
+            return [
+              <tr key={g.name} className={many ? 'click' : ''} onClick={() => many && setOpen(open === g.name ? '' : g.name)}>
+                <td><span style={{ fontWeight: 600 }}>{g.name}</span>{many && <span className="tiny muted"> {open === g.name ? '▾' : '▸'} {g.categories.length}</span>}
+                  <div className="meter" style={{ marginTop: 4 }}><div style={{ width: `${g.pct * 100}%` }} /></div></td>
+                <td className="right num">{money(g.total)}</td><td className="right num">{(g.pct * 100).toFixed(1)}%</td>
+              </tr>,
+              ...(open === g.name ? g.categories.map((c) => <tr key={`${g.name}/${c.name}`}><td className="small muted" style={{ paddingLeft: 28 }}>{c.name}</td><td className="right num small">{money(c.total)}</td><td className="right num tiny muted">{g.total ? ((c.total / g.total) * 100).toFixed(0) : 0}%</td></tr>) : []),
+            ];
+          })}</tbody>
+          <tfoot><tr><td style={{ fontWeight: 700 }}>Total</td><td className="right num" style={{ fontWeight: 700 }}>{money(total)}</td><td className="right num" style={{ fontWeight: 700 }}>100%</td></tr></tfoot>
+        </table>
       )}
     </div>
   );
