@@ -3,13 +3,13 @@
 -- Safe to run more than once.
 
 -- App settings (an admin changes these in Settings).
-INSERT INTO settings (id, data) VALUES (1, '{"companyName":"Sunfix","currency":"MMK","timezone":"Asia/Yangon","telegramGroupChatId":"","financeEmails":"","highValueThreshold":0,"maxAttachmentMb":4,"supportEmail":"","appName":"Expense Claims","primaryColor":"#008b47","logoVersion":0,"claimNoFormat":"EC-{YYYY}-{SEQ5}"}'::jsonb) ON CONFLICT (id) DO NOTHING;
+INSERT INTO settings (id, data) VALUES (1, '{"companyName":"Sunfix","currency":"MMK","timezone":"Asia/Yangon","telegramGroupChatId":"","financeEmails":"","highValueThreshold":0,"maxAttachmentMb":4,"supportEmail":"","appName":"Expense Claims","primaryColor":"#008b47","logoVersion":0,"claimNoFormat":"EC-{YYYY}-{SEQ5}","advanceNoFormat":"CA-{YYYY}-{SEQ5}","permsVersion":1}'::jsonb) ON CONFLICT (id) DO NOTHING;
 
 -- Built-in roles. Admin always has every permission.
-INSERT INTO roles (key, name, description, permissions, system) VALUES ('admin', 'Admin', 'Everything, including people, roles and settings', ARRAY['claim.create', 'claim.view_all', 'claim.approve', 'claim.approve_final', 'claim.approve_any', 'claim.pay', 'petty.view', 'petty.manage', 'report.view_all', 'category.manage', 'user.manage', 'role.manage', 'settings.manage']::text[], true) ON CONFLICT (key) DO NOTHING;
-INSERT INTO roles (key, name, description, permissions, system) VALUES ('finance', 'Finance', 'Final approval, payments, petty cash and company reports', ARRAY['claim.create', 'claim.view_all', 'claim.approve', 'claim.approve_final', 'claim.pay', 'petty.view', 'petty.manage', 'report.view_all', 'category.manage']::text[], true) ON CONFLICT (key) DO NOTHING;
-INSERT INTO roles (key, name, description, permissions, system) VALUES ('approver', 'Approver', 'Submits claims and approves their team', ARRAY['claim.create', 'claim.approve']::text[], true) ON CONFLICT (key) DO NOTHING;
-INSERT INTO roles (key, name, description, permissions, system) VALUES ('employee', 'Employee', 'Submits their own claims', ARRAY['claim.create']::text[], true) ON CONFLICT (key) DO NOTHING;
+INSERT INTO roles (key, name, description, permissions, system) VALUES ('admin', 'Admin', 'Everything, including people, roles and settings', ARRAY['claim.create', 'advance.request', 'claim.view_all', 'claim.approve', 'claim.approve_final', 'claim.approve_any', 'claim.pay', 'petty.view', 'petty.manage', 'report.view_all', 'category.manage', 'user.manage', 'role.manage', 'settings.manage']::text[], true) ON CONFLICT (key) DO NOTHING;
+INSERT INTO roles (key, name, description, permissions, system) VALUES ('finance', 'Finance', 'Final approval, payments, petty cash and company reports', ARRAY['claim.create', 'advance.request', 'claim.view_all', 'claim.approve', 'claim.approve_final', 'claim.pay', 'petty.view', 'petty.manage', 'report.view_all', 'category.manage']::text[], true) ON CONFLICT (key) DO NOTHING;
+INSERT INTO roles (key, name, description, permissions, system) VALUES ('approver', 'Approver', 'Submits claims and approves their team', ARRAY['claim.create', 'advance.request', 'claim.approve']::text[], true) ON CONFLICT (key) DO NOTHING;
+INSERT INTO roles (key, name, description, permissions, system) VALUES ('employee', 'Employee', 'Submits their own claims', ARRAY['claim.create', 'advance.request']::text[], true) ON CONFLICT (key) DO NOTHING;
 
 -- Expense categories (only when there are none yet).
 INSERT INTO categories (name, sort) SELECT v.name, v.sort FROM (VALUES ('Travel', 0), ('Transport / Taxi', 1), ('Fuel', 2), ('Meals', 3), ('Accommodation', 4), ('Office Supplies', 5), ('Phone & Internet', 6), ('Client Entertainment', 7), ('Repairs & Maintenance', 8), ('Training', 9), ('Others', 10)) AS v(name, sort)

@@ -7,7 +7,7 @@ import { Empty, Icon, Kpi, Loading, Modal, useApp, useLoad } from '@/components/
 import { api, downloadUrl, fmtDate, today } from '@/lib/client';
 import type { Fund, PettyTxn } from '@/lib/types';
 
-const KIND: Record<string, [string, string]> = { topup: ['Top-up', 't-green'], payout: ['Claim paid', 't-blue'], adjust: ['Adjustment', 't-amber'], reversal: ['Reversal', 't-gray'] };
+const KIND: Record<string, [string, string]> = { topup: ['Top-up', 't-green'], payout: ['Claim paid', 't-blue'], adjust: ['Adjustment', 't-amber'], reversal: ['Reversal', 't-gray'], return: ['Advance returned', 't-green'] };
 
 export default function FundPage() {
   const { id } = useParams<{ id: string }>();

@@ -9,7 +9,9 @@ import { Lists } from '@/components/settings/Lists';
 import { Workflow } from '@/components/settings/Workflow';
 import { DemoData } from '@/components/settings/DemoData';
 import type { PublicUser, Role, Settings } from '@/lib/types';
-import type { Perm, RoleDef } from '@/lib/perms';
+import { PERMISSIONS, type Perm, type RoleDef } from '@/lib/perms';
+
+const PERM_LABEL: Record<string, string> = Object.fromEntries(PERMISSIONS.map((p) => [p.key, p.label]));
 
 type PermInfo = { key: Perm; group: string; label: string; hint?: string };
 const loadRoles = () => api<{ roles: RoleDef[]; permissions: PermInfo[] }>('roles');
@@ -140,7 +142,7 @@ function Users() {
       <div className="card-head"><h2>People</h2><button className="btn primary sm" onClick={() => setEdit('new')}><Icon name="plus" /> Add person</button></div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Name</th><th className="hide-sm">Role</th><th className="hide-sm">Approver</th><th className="hide-sm">Alerts</th><th /></tr></thead>
+          <thead><tr><th>Name</th><th className="hide-sm">Role</th><th className="hide-sm">Approver</th><th className="hide-sm">Alerts</th><th className="hide-sm">Signature</th><th /></tr></thead>
           <tbody>
             {data.users.map((u) => (
               <tr key={u.id} style={{ opacity: u.active ? 1 : .5 }} className="click" onClick={() => setEdit(u)}>
@@ -148,6 +150,7 @@ function Users() {
                 <td className="hide-sm"><span className="badge t-blue">{u.roleName}</span></td>
                 <td className="hide-sm small">{u.approverName || <span className="muted">Approval team</span>}</td>
                 <td className="hide-sm small">{[u.email && 'Email', u.telegramChatId && 'Telegram'].filter(Boolean).join(' · ') || <span className="muted">—</span>}</td>
+                <td className="hide-sm small">{u.hasSignature ? <span className="badge t-green">Yes</span> : <span className="muted">—</span>}</td>
                 <td className="right">{!u.active && <span className="badge t-gray">Inactive</span>}</td>
               </tr>
             ))}
@@ -209,6 +212,17 @@ function UserDialog({ user, all, roles, onClose, onSaved }: { user: PublicUser |
           <label className="field">Telegram chat ID<input className="input" value={f.telegramChatId} onChange={(e) => set({ telegramChatId: e.target.value })} placeholder="They can connect it from their profile" /></label>
           <label className="field">{user ? 'Reset password (leave blank to keep)' : 'Starting password'}<input className="input" type="text" value={f.password} onChange={(e) => set({ password: e.target.value })} autoComplete="new-password" /></label>
         </div>
+        {picked && (
+          <div className="stack-sm">
+            <div className="tiny muted" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em' }}>What “{picked.name}” can do</div>
+            <div className="row wrap" style={{ gap: 4 }}>
+              {picked.key === 'admin' ? <span className="badge t-green">Everything</span>
+                : picked.permissions.length === 0 ? <span className="small muted">Nothing yet. Edit the role in Roles &amp; permissions.</span>
+                : picked.permissions.map((p) => <span key={p} className="badge t-blue" style={{ fontWeight: 550 }}>{PERM_LABEL[p] ?? p}</span>)}
+            </div>
+            <div className="tiny muted">To change this, edit the role in <b>Settings → Roles &amp; permissions</b> (it changes everyone with that role).</div>
+          </div>
+        )}
         {user && <label className="check"><input type="checkbox" checked={f.active} onChange={(e) => set({ active: e.target.checked })} /> Active (can sign in)</label>}
         {user?.lastLoginAt && <div className="tiny muted">Last sign-in {fmtDateTime(user.lastLoginAt)}</div>}
       </div>

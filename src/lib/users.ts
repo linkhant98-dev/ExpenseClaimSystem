@@ -102,5 +102,6 @@ export async function deleteOwnAccount(user: PublicUser, password: string) {
                password_hash = $2 WHERE id = $1`, [user.id, await hashSecret(randomBytes(24).toString('hex'))], db);
     await q('DELETE FROM sessions WHERE user_id = $1', [user.id], db);
     await q('DELETE FROM push_tokens WHERE user_id = $1', [user.id], db);
+    await q('DELETE FROM assets WHERE key = $1', [`sig:${user.id}`], db);
   });
 }

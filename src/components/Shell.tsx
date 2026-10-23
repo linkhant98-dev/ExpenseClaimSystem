@@ -22,6 +22,7 @@ export function navItems(user: PublicUser, flags: NavFlags) {
   return [
     { href: '/', label: 'Dashboard', icon: 'home' },
     ...(has(user, 'claim.create') ? [{ href: '/claims', label: 'My claims', icon: 'receipt' }] : []),
+    ...(has(user, 'advance.request', 'claim.view_all', 'claim.pay') ? [{ href: '/advances', label: 'Cash advances', icon: 'wallet' }] : []),
     ...(canApproveAny(user) ? [{ href: '/approvals', label: 'Approvals', icon: 'inbox', badge: true }] : []),
     ...(has(user, 'claim.view_all', 'claim.approve_any') ? [{ href: '/claims/all', label: 'All claims', icon: 'file' }]
       : has(user, 'claim.pay') ? [{ href: '/claims/all?status=approved', label: 'To pay', icon: 'file' }] : []),
@@ -97,7 +98,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
         {tabs.map((t) => t.big ? (
           <Link key={t.href} href={t.href} className="tab-new" aria-label="New claim"><span><Icon name="plus" /></span></Link>
         ) : (
-          <Link key={t.href} href={t.href} className={`tab${isActive(path, t.href) || (t.href === '/more' && ['/petty-cash', '/settings', '/profile', '/claims/all', ...(canApproveAny(user) ? ['/reports'] : [])].some((p) => path.startsWith(p))) ? ' active' : ''}`}>
+          <Link key={t.href} href={t.href} className={`tab${isActive(path, t.href) || (t.href === '/more' && ['/petty-cash', '/advances', '/settings', '/profile', '/claims/all', ...(canApproveAny(user) ? ['/reports'] : [])].some((p) => path.startsWith(p))) ? ' active' : ''}`}>
             <Icon name={t.icon} />{t.label}{t.badge && pending > 0 && <span className="nav-badge">{pending}</span>}
           </Link>
         ))}

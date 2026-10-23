@@ -13,7 +13,7 @@ interface Row { key: string; expenseDate: string; categoryId: string; descriptio
 const blank = (): Row => ({ key: Math.random().toString(36).slice(2), expenseDate: today(), categoryId: '', description: '', amount: '' });
 
 /** Create or edit a claim. Files picked before the claim exists are uploaded right after it is saved. */
-export function ClaimForm({ claim, onSaved }: { claim?: Claim; onSaved?: () => void }) {
+export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; onSaved?: () => void; settleAdvance?: string }) {
   const { user, money, toast, settings } = useApp();
   const router = useRouter();
   const [title, setTitle] = useState(claim?.title ?? '');
@@ -27,6 +27,17 @@ export function ClaimForm({ claim, onSaved }: { claim?: Claim; onSaved?: () => v
   const [saved, setSaved] = useState<Attachment[]>(claim?.attachments ?? []);
   const [pending, setPending] = useState<Pending[]>([]);
   const [busy, setBusy] = useState('');
+  // Settling a cash advance: my disbursed, unsettled advances (plus the one already linked when editing).
+  const [advanceId, setAdvanceId] = useState<string>(claim?.advanceId ?? settleAdvance ?? '');
+  const [advances, setAdvances] = useState<Claim[]>([]);
+  useEffect(() => {
+    api<{ claims: Claim[] }>('claims?scope=mine&kind=advance&status=paid').then((r) => {
+      setAdvances(r.claims);
+      const a = r.claims.find((x) => x.id === settleAdvance);
+      if (a && !claim) setTitle((t) => t || `Settlement of ${a.claimNo} – ${a.title}`);
+    }).catch(() => {});
+  }, [settleAdvance, claim]);
+  const adv = advances.find((a) => a.id === advanceId) ?? (claim?.advanceId === advanceId && claim?.advanceTotal !== null ? { claimNo: claim?.advanceNo, total: claim?.advanceTotal, title: '' } as Claim : undefined);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -49,7 +60,7 @@ export function ClaimForm({ claim, onSaved }: { claim?: Claim; onSaved?: () => v
     if (submit && !items.length) return setError('Add at least one expense item.');
     setBusy(submit ? 'submit' : 'save');
     try {
-      const body = { title, notes, approverId: approverId || null, items };
+      const body = { title, notes, approverId: approverId || null, items, advanceId: advanceId || null };
       const id = claim ? claim.id : (await api<{ id: string }>('claims', { body })).id;
       if (claim) await api(`claims/${id}`, { method: 'PUT', body });
       if (pending.length) {
@@ -87,10 +98,24 @@ export function ClaimForm({ claim, onSaved }: { claim?: Claim; onSaved?: () => v
           </select>
         </label>
         <label className="field">Notes (optional)<input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Purpose, project, client…" maxLength={2000} /></label>
+        {(advances.length > 0 || advanceId) && (
+          <label className="field full">Settle a cash advance (optional)
+            <select className="input" value={advanceId} onChange={(e) => setAdvanceId(e.target.value)}>
+              <option value="">No — a normal expense claim</option>
+              {advances.map((a) => <option key={a.id} value={a.id}>{a.claimNo} · {a.title} · {money(a.total)}</option>)}
+              {claim?.advanceId && !advances.some((a) => a.id === claim.advanceId) && <option value={claim.advanceId}>{claim.advanceNo}</option>}
+            </select>
+          </label>
+        )}
       </div>
 
       <div className="card">
         <div className="card-head"><h2>Expense items</h2><div className="num" style={{ fontWeight: 700 }}>{money(total)}</div></div>
+        {adv && adv.total !== null && (
+          <div className="card-pad" style={{ paddingBottom: 0 }}>
+            <div className="alert info small">Settles advance <b>{adv.claimNo}</b> ({money(adv.total)}). {total > adv.total ? <>The company will pay you the difference: <b>{money(total - adv.total)}</b>.</> : total < adv.total ? <>You will return the unused part: <b>{money(adv.total - total)}</b>.</> : <>Expenses equal the advance; nothing to pay or return.</>}</div>
+          </div>
+        )}
         <div className="card-pad stack-sm">
           <div className="item-row item-head tiny muted" style={{ fontWeight: 650, textTransform: 'uppercase', letterSpacing: '.04em' }}>
             <span>Date</span><span>Category</span><span>Description</span><span>Amount ({settings.currency})</span><span />

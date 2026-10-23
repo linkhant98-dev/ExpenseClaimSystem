@@ -13,6 +13,15 @@ export const ClaimSchema = z.object({
     description: z.string().trim().min(1, 'required').max(500),
     amount: z.number().positive('must be more than 0').max(1e11),
   })).max(100).default([]),
+  advanceId: id.nullable().default(null),
+});
+
+export const AdvanceSchema = z.object({
+  title: z.string().trim().min(1, 'required').max(200),
+  notes: z.string().max(2000).default(''),
+  approverId: id.nullable().default(null),
+  amount: z.number().positive('must be more than 0').max(1e11),
+  neededBy: date.nullable().default(null),
 });
 
 export const ActionSchema = z.object({
@@ -81,6 +90,8 @@ export const SettingsSchema = z.object({
   supportEmail: z.string().trim().max(200).default(''),
   appName: z.string().trim().min(1).max(40),
   primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'use a colour like #008b47'),
+  advanceNoFormat: z.string().trim().min(3).max(40).refine((f) => /\{SEQ[3-8]\}/.test(f), 'must contain a sequence like {SEQ5}')
+    .refine((f) => /^[A-Za-z0-9{}\-_/.]+$/.test(f), 'letters, numbers, - _ / . and {tokens} only'),
   claimNoFormat: z.string().trim().min(3).max(40).refine((f) => /\{SEQ[3-8]\}/.test(f), 'must contain a sequence like {SEQ5}')
     .refine((f) => /^[A-Za-z0-9{}\-_/.]+$/.test(f), 'letters, numbers, - _ / . and {tokens} only'),
 }).partial();

@@ -230,6 +230,30 @@ ALTER TABLE payment_methods ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAU
 ALTER TABLE departments ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS demo_budget boolean NOT NULL DEFAULT false;
 
+-- Cash advances are claims of kind 'advance'. An expense claim can settle one advance (advance_id):
+-- the company pays the difference, or the employee returns the leftover (pay_amount < 0). A settled advance is 'settled'.
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'claim';
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS advance_id uuid REFERENCES claims(id) ON DELETE SET NULL;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS pay_amount numeric(14,2);
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS needed_by date;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS settled_at timestamptz;
+CREATE INDEX IF NOT EXISTS claims_kind ON claims(kind, status);
+CREATE INDEX IF NOT EXISTS claims_advance ON claims(advance_id);
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'claims_status_check2') THEN
+    ALTER TABLE claims DROP CONSTRAINT IF EXISTS claims_status_check;
+    ALTER TABLE claims ADD CONSTRAINT claims_status_check2 CHECK (status IN ('draft','submitted','approved','rejected','paid','cancelled','settled'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'claims_kind_check') THEN
+    ALTER TABLE claims ADD CONSTRAINT claims_kind_check CHECK (kind IN ('claim','advance'));
+  END IF;
+  -- 'return' = an employee paying back the unused part of an advance into petty cash.
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'petty_txns_kind_check2') THEN
+    ALTER TABLE petty_txns DROP CONSTRAINT IF EXISTS petty_txns_kind_check;
+    ALTER TABLE petty_txns ADD CONSTRAINT petty_txns_kind_check2 CHECK (kind IN ('topup','payout','adjust','reversal','return'));
+  END IF;
+END $$;
+
 CREATE TABLE IF NOT EXISTS notify_log (
   id bigserial PRIMARY KEY,
   channel text NOT NULL,

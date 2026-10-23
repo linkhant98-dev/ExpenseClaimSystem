@@ -35,8 +35,9 @@ export function Icon({ name, size }: { name: keyof typeof P | string; size?: num
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" width={size} height={size} aria-hidden>{P[name]}</svg>;
 }
 
-export function StatusBadge({ status }: { status: ClaimStatus }) {
-  const s = STATUS[status];
+/** On an advance, "paid" means the money was handed out but not settled yet. */
+export function StatusBadge({ status, kind }: { status: ClaimStatus; kind?: 'claim' | 'advance' }) {
+  const s = kind === 'advance' && status === 'paid' ? { label: 'Disbursed', tone: 'blue' } : kind === 'advance' && status === 'approved' ? { label: 'To disburse', tone: 'blue' } : STATUS[status];
   return <span className={`badge t-${s.tone}`}>{s.label}</span>;
 }
 

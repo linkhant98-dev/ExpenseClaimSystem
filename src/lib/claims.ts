@@ -18,8 +18,10 @@ export const CLAIM_SELECT = `
          l1.name AS level1_by_name, f.name AS fund_name, ar.name AS approver_role_name, pm.name AS pay_method_name,
          (SELECT COALESCE(array_agg(ca.user_id), '{}') FROM claim_approvals ca WHERE ca.claim_id = c.id) AS approved_by,
          (SELECT count(*) FROM claim_items i WHERE i.claim_id = c.id) AS item_count,
-         (SELECT count(*) FROM attachments t WHERE t.claim_id = c.id) AS attachment_count
+         (SELECT count(*) FROM attachments t WHERE t.claim_id = c.id) AS attachment_count,
+         adv.claim_no AS advance_no, adv.total AS advance_total
     FROM claims c JOIN users u ON u.id = c.user_id
+    LEFT JOIN claims adv ON adv.id = c.advance_id
     LEFT JOIN users a ON a.id = c.approver_id LEFT JOIN users d ON d.id = c.decided_by
     LEFT JOIN users p ON p.id = c.paid_by LEFT JOIN users l1 ON l1.id = c.level1_by
     LEFT JOIN petty_funds f ON f.id = c.fund_id LEFT JOIN roles ar ON ar.key = c.approver_role
@@ -27,6 +29,8 @@ export const CLAIM_SELECT = `
 
 export function rowToClaim(r: Row): Claim {
   return {
+    kind: r.kind || 'claim', advanceId: r.advance_id, advanceNo: r.advance_no || '', advanceTotal: r.advance_total ?? null,
+    payAmount: r.pay_amount ?? null, neededBy: r.needed_by ?? null, settledAt: iso(r.settled_at),
     id: r.id, claimNo: r.claim_no, userId: r.user_id, userName: r.user_name, department: r.department || '', title: r.title, notes: r.notes,
     status: r.status, approverId: r.approver_id, approverName: r.approver_name || '', total: r.total,
     submittedAt: iso(r.submitted_at), decidedAt: iso(r.decided_at), decidedByName: r.decided_by_name || '', decisionNote: r.decision_note,
@@ -64,6 +68,8 @@ export function actionsFor(u: PublicUser, c: Claim) {
     reject: canApprove(u, c),
     pay: canPay(u, c),
     unpay: c.status === 'paid' && can(u, 'claim.pay'),
+    // A disbursed advance is closed with an expense claim (the owner starts it).
+    settle: c.kind === 'advance' && c.status === 'paid' && c.userId === u.id,
   };
 }
 
@@ -82,6 +88,11 @@ export async function getClaimFull(id: string, user: PublicUser) {
     q<Row>('SELECT * FROM claim_events WHERE claim_id = $1 ORDER BY at, id', [id]),
     q<Row>('SELECT * FROM claim_approvals WHERE claim_id = $1 ORDER BY stage, at', [id]),
   ]);
+  // An advance shows the expense claim that settles it.
+  if (c.kind === 'advance') {
+    const st = await one<Row>(`SELECT id, claim_no, status, total, pay_amount FROM claims WHERE advance_id = $1 AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1`, [id]);
+    if (st) c.settlement = { id: st.id, claimNo: st.claim_no, status: st.status, total: st.total, payAmount: st.pay_amount };
+  }
   c.approvals = approvals.map((a) => ({ stage: a.stage, label: a.label, userName: a.user_name, note: a.note, at: iso(a.at)! }));
   c.items = items.map((i) => ({ id: i.id, expenseDate: i.expense_date, categoryId: i.category_id, categoryName: i.category_name || '', description: i.description, amount: i.amount }));
   c.attachments = atts.map((a) => ({ id: a.id, filename: a.filename, mime: a.mime, size: a.size, createdAt: iso(a.created_at)! }));
@@ -89,7 +100,7 @@ export async function getClaimFull(id: string, user: PublicUser) {
   return { claim: c, actions: actionsFor(user, c) };
 }
 
-export interface ListFilter { scope: 'mine' | 'approvals' | 'all'; status?: string; year?: number; month?: number; search?: string; userId?: string; limit?: number }
+export interface ListFilter { scope: 'mine' | 'approvals' | 'all'; kind?: 'claim' | 'advance'; status?: string; year?: number; month?: number; search?: string; userId?: string; limit?: number }
 export async function listClaims(user: PublicUser, f: ListFilter) {
   const where: string[] = [], p: unknown[] = [];
   /** Adds a parameter and returns its placeholder. */
@@ -114,6 +125,7 @@ export async function listClaims(user: PublicUser, f: ListFilter) {
   }
   // Other people's drafts stay private.
   if (f.scope !== 'mine') where.push(`(c.status <> 'draft' OR c.user_id = ${v(user.id)})`);
+  if (f.kind) where.push(`c.kind = ${v(f.kind)}`);
   if (f.status) where.push(`c.status = ${v(f.status)}`);
   if (f.userId) where.push(`c.user_id = ${v(f.userId)}`);
   if (f.year) where.push(`EXTRACT(YEAR FROM COALESCE(c.submitted_at, c.created_at)) = ${v(f.year)}`);
@@ -125,7 +137,8 @@ export async function listClaims(user: PublicUser, f: ListFilter) {
 }
 
 /* ---------- writing ---------- */
-export interface ClaimIn { title: string; notes: string; approverId: string | null; items: ClaimItem[] }
+export interface ClaimIn { title: string; notes: string; approverId: string | null; items: ClaimItem[]; advanceId?: string | null }
+export interface AdvanceIn { title: string; notes: string; approverId: string | null; amount: number; neededBy: string | null }
 
 async function addEvent(db: Db, claimId: string, user: PublicUser | null, action: string, note = '') {
   await q('INSERT INTO claim_events (claim_id, user_id, user_name, action, note) VALUES ($1,$2,$3,$4,$5)', [claimId, user?.id ?? null, user?.name ?? 'System', action, note], db);
@@ -147,14 +160,49 @@ async function checkApprover(db: Db, user: PublicUser, approverId: string | null
   if (!a || !a.active || !a.can) throw new HttpError(400, 'bad_approver', 'That person cannot approve claims.');
 }
 
+/** An expense claim can settle one of the person's own disbursed advances that no other claim is settling. */
+async function checkAdvance(db: Db, user: PublicUser, advanceId: string | null | undefined, claimId?: string) {
+  if (!advanceId) return null;
+  const a = await one<Row>(`SELECT id, user_id, kind, status FROM claims WHERE id = $1`, [advanceId], db);
+  if (!a || a.kind !== 'advance' || a.user_id !== user.id) throw new HttpError(400, 'bad_advance', 'Choose one of your own cash advances.');
+  if (a.status !== 'paid') throw new HttpError(400, 'advance_not_open', 'Only a disbursed, unsettled advance can be settled.');
+  const other = await one(`SELECT 1 FROM claims WHERE advance_id = $1 AND status <> 'cancelled' AND id <> COALESCE($2::uuid, '00000000-0000-0000-0000-000000000000')`, [advanceId, claimId ?? null], db);
+  if (other) throw new HttpError(409, 'advance_in_use', 'Another claim is already settling this advance.');
+  return advanceId;
+}
+
+export async function createAdvance(user: PublicUser, b: AdvanceIn) {
+  need(user, 'advance.request', 'Your role cannot request cash advances.');
+  return tx(async (db) => {
+    await checkApprover(db, user, b.approverId);
+    await db.query('SELECT pg_advisory_xact_lock(825002)');
+    const r = await one<Row>(`INSERT INTO claims (kind, claim_no, user_id, title, notes, approver_id, needed_by) VALUES ('advance', $1, $2, $3, $4, $5, $6) RETURNING id`,
+      [await nextClaimNo(db, new Date(), 'advance'), user.id, b.title.trim(), b.notes.trim(), b.approverId, b.neededBy], db);
+    await writeItems(db, r!.id, [{ expenseDate: b.neededBy || new Date().toISOString().slice(0, 10), categoryId: null, description: b.title.trim(), amount: b.amount }]);
+    await addEvent(db, r!.id, user, 'Cash advance requested');
+    return r!.id as string;
+  });
+}
+
+export async function updateAdvance(user: PublicUser, id: string, b: AdvanceIn) {
+  await tx(async (db) => {
+    const c = await getClaim(id, db);
+    if (c.kind !== 'advance' || !canEdit(user, c)) throw new HttpError(409, 'locked', 'This advance can no longer be changed.');
+    await checkApprover(db, user, b.approverId);
+    await q('UPDATE claims SET title = $2, notes = $3, approver_id = $4, needed_by = $5, updated_at = now() WHERE id = $1', [id, b.title.trim(), b.notes.trim(), b.approverId, b.neededBy], db);
+    await writeItems(db, id, [{ expenseDate: b.neededBy || new Date().toISOString().slice(0, 10), categoryId: null, description: b.title.trim(), amount: b.amount }]);
+  });
+}
+
 export async function createClaim(user: PublicUser, b: ClaimIn) {
   need(user, 'claim.create', 'Your role cannot create claims.');
   return tx(async (db) => {
     await checkApprover(db, user, b.approverId);
+    const advanceId = await checkAdvance(db, user, b.advanceId);
     // Several people may submit at once; claim numbers are taken one at a time.
     await db.query('SELECT pg_advisory_xact_lock(825002)');
-    const r = await one<Row>(`INSERT INTO claims (claim_no, user_id, title, notes, approver_id) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [await nextClaimNo(db), user.id, b.title.trim(), b.notes.trim(), b.approverId], db);
+    const r = await one<Row>(`INSERT INTO claims (claim_no, user_id, title, notes, approver_id, advance_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [await nextClaimNo(db), user.id, b.title.trim(), b.notes.trim(), b.approverId, advanceId], db);
     await writeItems(db, r!.id, b.items);
     await addEvent(db, r!.id, user, 'Created');
     return r!.id as string;
@@ -164,9 +212,10 @@ export async function createClaim(user: PublicUser, b: ClaimIn) {
 export async function updateClaim(user: PublicUser, id: string, b: ClaimIn) {
   await tx(async (db) => {
     const c = await getClaim(id, db);
-    if (!canEdit(user, c)) throw new HttpError(409, 'locked', 'This claim can no longer be changed.');
+    if (c.kind !== 'claim' || !canEdit(user, c)) throw new HttpError(409, 'locked', 'This claim can no longer be changed.');
     await checkApprover(db, user, b.approverId);
-    await q('UPDATE claims SET title = $2, notes = $3, approver_id = $4, updated_at = now() WHERE id = $1', [id, b.title.trim(), b.notes.trim(), b.approverId], db);
+    const advanceId = await checkAdvance(db, user, b.advanceId, id);
+    await q('UPDATE claims SET title = $2, notes = $3, approver_id = $4, advance_id = $5, updated_at = now() WHERE id = $1', [id, b.title.trim(), b.notes.trim(), b.approverId, advanceId], db);
     await writeItems(db, id, b.items);
   });
 }
@@ -282,27 +331,42 @@ export async function payClaim(user: PublicUser, id: string, b: PayIn) {
     if (!canPay(user, c)) throw new HttpError(409, 'cannot_pay', 'Only approved claims can be paid.');
     const m = await payMethod(b.method, db);
     if (!m || !m.active) throw new HttpError(400, 'bad_method', 'Choose a payment method.');
-    const petty = m.kind === 'petty_cash';
+    // A claim settling an advance moves only the difference: + the company pays, − the employee returns the rest.
+    let amount = c.total;
+    if (c.advanceId) {
+      await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [c.advanceId], db);
+      const adv = await getClaim(c.advanceId, db);
+      if (adv.status !== 'paid') throw new HttpError(409, 'advance_not_open', `Advance ${adv.claimNo} must be disbursed (and not settled) before this claim can settle it.`);
+      amount = Math.round((c.total - adv.total) * 100) / 100;
+    }
+    const petty = m.kind === 'petty_cash' && amount !== 0;
     let after: number | null = null;
     if (petty) {
       if (!b.fundId) throw new HttpError(400, 'fund_required', 'Choose the petty cash fund.');
       const f = await one<Row>('SELECT * FROM petty_funds WHERE id = $1 FOR UPDATE', [b.fundId], db);
       if (!f || !f.active) throw new HttpError(400, 'bad_fund', 'That petty cash fund is not available.');
       const bal = await fundBalance(b.fundId, db);
-      if (bal < c.total) throw new HttpError(409, 'insufficient', `Not enough petty cash: balance is ${bal.toLocaleString()} but the claim is ${c.total.toLocaleString()}. Top up the fund first.`);
-      await q(`INSERT INTO petty_txns (fund_id, kind, amount, claim_id, txn_date, note, created_by, created_by_name) VALUES ($1,'payout',$2,$3,$4,$5,$6,$7)`,
-        [b.fundId, -c.total, id, b.date, `${c.claimNo} · ${c.userName} · ${c.title}`, user.id, user.name], db);
-      after = bal - c.total;
+      if (amount > 0 && bal < amount) throw new HttpError(409, 'insufficient', `Not enough petty cash: balance is ${bal.toLocaleString()} but ${amount.toLocaleString()} is needed. Top up the fund first.`);
+      const what = c.kind === 'advance' ? 'Cash advance' : c.advanceId ? (amount > 0 ? 'Settlement, balance paid' : 'Settlement, unused advance returned') : '';
+      await q(`INSERT INTO petty_txns (fund_id, kind, amount, claim_id, txn_date, note, created_by, created_by_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [b.fundId, amount > 0 ? 'payout' : 'return', -amount, id, b.date, `${c.claimNo} · ${c.userName} · ${what ? what + ' · ' : ''}${c.title}`, user.id, user.name], db);
+      after = bal - amount;
     }
-    await q(`UPDATE claims SET status = 'paid', paid_at = $2::date + (now() - date_trunc('day', now())), paid_by = $3, pay_method = $4, pay_ref = $5, fund_id = $6, updated_at = now() WHERE id = $1`,
-      [id, b.date, user.id, m.key, b.ref.trim(), petty ? b.fundId : null], db);
-    await addEvent(db, id, user, `Paid by ${m.name}`, b.ref.trim());
+    await q(`UPDATE claims SET status = 'paid', paid_at = $2::date + (now() - date_trunc('day', now())), paid_by = $3, pay_method = $4, pay_ref = $5, fund_id = $6, pay_amount = $7, updated_at = now() WHERE id = $1`,
+      [id, b.date, user.id, m.key, b.ref.trim(), petty ? b.fundId : null, amount], db);
+    if (c.advanceId) {
+      await q(`UPDATE claims SET status = 'settled', settled_at = now(), updated_at = now() WHERE id = $1`, [c.advanceId], db);
+      await q('INSERT INTO claim_events (claim_id, user_id, user_name, action, note) VALUES ($1,$2,$3,$4,$5)', [c.advanceId, user.id, user.name, `Settled by ${c.claimNo}`,
+        amount > 0 ? `Company paid the difference: ${amount.toLocaleString()}` : amount < 0 ? `Employee returned: ${(-amount).toLocaleString()}` : 'Expenses equal the advance'], db);
+    }
+    await addEvent(db, id, user, c.kind === 'advance' ? `Disbursed by ${m.name}` : c.advanceId ? (amount > 0 ? `Settled: difference paid by ${m.name}` : amount < 0 ? `Settled: unused advance returned by ${m.name}` : 'Settled: no difference') : `Paid by ${m.name}`, b.ref.trim());
     return { claim: await getClaim(id, db), balanceAfter: after };
   });
   const c = out.claim;
   after(async () => {
     await notify(await recipients([c.userId]), {
-      title: `Paid: ${c.claimNo}`, lines: [['Claim', c.title], ['Amount', await money(c.total)], ['Method', c.fundName ? `${c.payMethodName} (${c.fundName})` : c.payMethodName], ...(c.payRef ? [['Reference', c.payRef] as [string, string]] : [])], link: await link(c),
+      title: c.kind === 'advance' ? `Advance disbursed: ${c.claimNo}` : c.advanceId ? `Settled: ${c.claimNo}` : `Paid: ${c.claimNo}`,
+      lines: [['Claim', c.title], ['Amount', await money(c.advanceId ? Math.abs(c.payAmount ?? 0) : c.total)], ...(c.advanceId ? [['Advance', `${c.advanceNo} · ${(c.payAmount ?? 0) >= 0 ? 'company paid the difference' : 'you returned the unused part'}`] as [string, string]] : []), ['Method', c.fundName ? `${c.payMethodName} (${c.fundName})` : c.payMethodName], ...(c.payRef ? [['Reference', c.payRef] as [string, string]] : [])], link: await link(c),
     });
     if (c.fundId && out.balanceAfter !== null) await lowBalanceAlert(c.fundId, out.balanceAfter);
   });
@@ -315,11 +379,18 @@ export async function unpayClaim(user: PublicUser, id: string, note: string) {
     await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
     const c = await getClaim(id, db);
     if (c.status !== 'paid' || !can(user, 'claim.pay')) throw new HttpError(409, 'cannot_unpay', 'This payment cannot be undone.');
-    if (c.fundId) {
+    if (c.kind === 'advance' && await one(`SELECT 1 FROM claims WHERE advance_id = $1 AND status <> 'cancelled'`, [id], db))
+      throw new HttpError(409, 'advance_in_use', 'An expense claim (even a draft) is linked to this advance. Cancel that claim, or remove the advance from it, first.');
+    const moved = c.payAmount ?? c.total;
+    if (c.fundId && moved !== 0) {
       await q(`INSERT INTO petty_txns (fund_id, kind, amount, claim_id, txn_date, note, created_by, created_by_name) VALUES ($1,'reversal',$2,$3,$4,$5,$6,$7)`,
-        [c.fundId, c.total, id, todayIn((await getSettings(db)).timezone), `Reversed ${c.claimNo}${note ? ' · ' + note : ''}`, user.id, user.name], db);
+        [c.fundId, moved, id, todayIn((await getSettings(db)).timezone), `Reversed ${c.claimNo}${note ? ' · ' + note : ''}`, user.id, user.name], db);
     }
-    await q(`UPDATE claims SET status = 'approved', paid_at = NULL, paid_by = NULL, pay_method = NULL, pay_ref = '', fund_id = NULL, updated_at = now() WHERE id = $1`, [id], db);
+    await q(`UPDATE claims SET status = 'approved', paid_at = NULL, paid_by = NULL, pay_method = NULL, pay_ref = '', fund_id = NULL, pay_amount = NULL, updated_at = now() WHERE id = $1`, [id], db);
+    if (c.advanceId) {
+      await q(`UPDATE claims SET status = 'paid', settled_at = NULL, updated_at = now() WHERE id = $1 AND status = 'settled'`, [c.advanceId], db);
+      await q('INSERT INTO claim_events (claim_id, user_id, user_name, action, note) VALUES ($1,$2,$3,$4,$5)', [c.advanceId, user.id, user.name, `Settlement by ${c.claimNo} undone`, note], db);
+    }
     await addEvent(db, id, user, 'Payment undone', note);
     return getClaim(id, db);
   });

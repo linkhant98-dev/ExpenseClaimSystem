@@ -7,6 +7,7 @@ export default function More() {
   const { user, can } = useApp();
   const items = [
     ...(can('claim.view_all') ? [{ href: '/claims/all', label: 'All claims', icon: 'file', sub: "Everyone's claims" }] : []),
+    ...(can('advance.request') || can('claim.view_all') || can('claim.pay') ? [{ href: '/advances', label: 'Cash advances', icon: 'wallet', sub: 'Request money up front, settle with a claim' }] : []),
     { href: '/petty-cash', label: 'Petty cash', icon: 'wallet', sub: 'Funds, top-ups and ledger' },
     { href: '/reports', label: 'Reports', icon: 'chart', sub: 'Totals per month and year, Excel and receipts' },
     ...(canApproveAny(user) ? [{ href: '/approvals', label: 'Approvals', icon: 'inbox', sub: 'Claims waiting for you' }] : []),

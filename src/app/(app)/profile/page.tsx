@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Icon, Modal, initials, useApp } from '@/components/ui';
+import { SignatureCard } from '@/components/SignaturePad';
 import { api } from '@/lib/client';
 import { biometry, forgetPushToken, isNative, lockEnabled, setLockEnabled, verifyBiometric, type Biometry } from '@/lib/native';
 import type { PublicUser } from '@/lib/types';
@@ -91,6 +92,7 @@ export default function Profile() {
         </div>
         <div className="modal-foot"><button className="btn primary" onClick={save}>Save</button></div>
       </div>
+      <SignatureCard />
       <div className="card">
         <div className="card-head"><h2>Change password</h2></div>
         <div className="card-pad form-grid">

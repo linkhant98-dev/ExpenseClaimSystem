@@ -2,14 +2,16 @@ import type { Perm } from './perms';
 
 /** A role key from the roles table (admin, finance, approver, employee, or a custom one). */
 export type Role = string;
-export type ClaimStatus = 'draft' | 'submitted' | 'approved' | 'rejected' | 'paid' | 'cancelled';
+/** 'paid' on an advance means disbursed; 'settled' = an advance closed by its expense claim. */
+export type ClaimStatus = 'draft' | 'submitted' | 'approved' | 'rejected' | 'paid' | 'cancelled' | 'settled';
+export type ClaimKind = 'claim' | 'advance';
 /** A payment method key from Settings → Lists (petty_cash, bank, cash, or one an admin added). */
 export type PayMethod = string;
 
 export interface PublicUser {
   id: string; username: string; name: string; email: string; department: string; role: Role; roleName: string; permissions: Perm[];
   approverId: string | null; approverName: string; telegramChatId: string; notifyEmail: boolean; notifyTelegram: boolean; notifyPush: boolean;
-  defaultPw: boolean; active: boolean; lastLoginAt: string | null;
+  defaultPw: boolean; active: boolean; lastLoginAt: string | null; hasSignature: boolean;
 }
 
 export interface Settings {
@@ -30,6 +32,10 @@ export interface Settings {
   logoVersion: number;
   /** e.g. EC-{YYYY}-{SEQ5}. Tokens: {YYYY} {YY} {MM} {SEQ3}…{SEQ8}. Numbering restarts each month if {MM} is used, each year if {YYYY}/{YY} is. */
   claimNoFormat: string;
+  /** Numbering for cash advances, same tokens. */
+  advanceNoFormat: string;
+  /** Internal: which built-in permission updates have been applied to existing roles. */
+  permsVersion: number;
 }
 
 export interface ClaimItem { id?: string; expenseDate: string; categoryId: string | null; categoryName?: string; description: string; amount: number }
@@ -38,6 +44,7 @@ export interface ClaimEvent { id: number; userName: string; action: string; note
 
 export interface Claim {
   id: string; claimNo: string; userId: string; userName: string; department: string; title: string; notes: string;
+  kind: ClaimKind; advanceId: string | null; advanceNo: string; advanceTotal: number | null; payAmount: number | null; neededBy: string | null; settledAt: string | null;
   status: ClaimStatus; approverId: string | null; approverName: string; total: number;
   submittedAt: string | null; decidedAt: string | null; decidedByName: string; decisionNote: string;
   paidAt: string | null; paidByName: string; payMethod: PayMethod | null; payRef: string; fundId: string | null; fundName: string;
@@ -46,6 +53,7 @@ export interface Claim {
   stages: { kind: 'user' | 'role' | 'team'; userId?: string; roleKey?: string; label: string }[]; stage: number;
   approverRole: string | null; approverRoleName: string; approvedBy: string[]; payMethodName: string;
   approvals?: { stage: number; label: string; userName: string; note: string; at: string }[];
+  settlement?: { id: string; claimNo: string; status: ClaimStatus; total: number; payAmount: number | null };
   createdAt: string; updatedAt: string; itemCount?: number; attachmentCount?: number;
   items?: ClaimItem[]; attachments?: Attachment[]; events?: ClaimEvent[];
 }

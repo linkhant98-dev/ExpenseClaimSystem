@@ -36,6 +36,11 @@ async function init() {
     await db.query(`INSERT INTO departments (name) SELECT DISTINCT department FROM users WHERE department <> '' ON CONFLICT (name) DO NOTHING`);
     const s = await getSettings(db);
     if (await migrateThreshold(db, s.highValueThreshold)) await saveSettings({ highValueThreshold: 0 }, db);
+    // v2: everyone who can create claims can also request cash advances (existing roles; admin can change it after).
+    if ((s.permsVersion ?? 1) < 2) {
+      await db.query(`UPDATE roles SET permissions = array_append(permissions, 'advance.request') WHERE 'claim.create' = ANY(permissions) AND NOT 'advance.request' = ANY(permissions)`);
+      await saveSettings({ permsVersion: 2 }, db);
+    }
     const { rows: [u] } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM users');
     if (u.n === 0) {
       const username = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();

@@ -15,6 +15,8 @@ export const DEFAULT_SETTINGS: Settings = {
   primaryColor: '#008b47',
   logoVersion: 0,
   claimNoFormat: 'EC-{YYYY}-{SEQ5}',
+  advanceNoFormat: 'CA-{YYYY}-{SEQ5}',
+  permsVersion: 1,
 };
 
 export const DEFAULT_CATEGORIES = ['Travel', 'Transport / Taxi', 'Fuel', 'Meals', 'Accommodation', 'Office Supplies', 'Phone & Internet',

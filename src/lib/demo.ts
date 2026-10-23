@@ -8,6 +8,7 @@ import { HttpError } from './http';
 import { buildStages, stageColumns, type Stage } from './approvals';
 import { nextClaimNo } from './lists';
 import { getSettings, todayIn } from './settings';
+import { signaturePng } from './png';
 import type { PublicUser } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -165,6 +166,8 @@ export async function demoStatus() {
 
 /** Deletes everything flagged demo (and the claims of demo people). Real records are kept. */
 async function removeDemo(db: PoolClient) {
+  await q(`DELETE FROM assets WHERE key IN (SELECT 'sig:' || id FROM users WHERE demo)`, [], db);
+  await q(`UPDATE claims SET advance_id = NULL WHERE advance_id IN (SELECT c.id FROM claims c JOIN users u ON u.id = c.user_id WHERE u.demo)`, [], db);
   await q(`DELETE FROM claims WHERE user_id IN (SELECT id FROM users WHERE demo)`, [], db);
   await q(`DELETE FROM petty_funds WHERE demo`, [], db);
   await q(`DELETE FROM approval_rules WHERE demo`, [], db);
@@ -186,8 +189,8 @@ async function loadDemo(db: PoolClient) {
 
   // Roles, departments, payment methods, budgets
   await q(`INSERT INTO roles (key, name, description, permissions, demo) VALUES
-             ('director', 'Director', 'Approves large claims and sees all company spending', ARRAY['claim.create','claim.approve','claim.view_all','report.view_all'], true),
-             ('cashier', 'Cashier', 'Pays approved claims and keeps the petty cash', ARRAY['claim.create','claim.pay','petty.view'], true)
+             ('director', 'Director', 'Approves large claims and sees all company spending', ARRAY['claim.create','advance.request','claim.approve','claim.view_all','report.view_all'], true),
+             ('cashier', 'Cashier', 'Pays approved claims and keeps the petty cash', ARRAY['claim.create','advance.request','claim.pay','petty.view'], true)
            ON CONFLICT (key) DO NOTHING`, [], db);
   for (const d of DEPARTMENTS) await q(`INSERT INTO departments (name, demo) VALUES ($1, true) ON CONFLICT (name) DO NOTHING`, [d], db);
   await q(`INSERT INTO payment_methods (key, name, kind, ref_label, sort, demo) VALUES
@@ -209,6 +212,10 @@ async function loadDemo(db: PoolClient) {
     ids[p.key] = r!.id;
   }
   for (const p of PEOPLE) if (p.manager) await q('UPDATE users SET approver_id = $2 WHERE id = $1', [ids[p.key], ids[p.manager]], db);
+  // Everyone gets a (made-up) signature, so the PDF claim forms show signed boxes.
+  for (const [i, p] of PEOPLE.entries()) {
+    await q(`INSERT INTO assets (key, mime, data) VALUES ($1, 'image/png', $2) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data`, [`sig:${ids[p.key]}`, signaturePng(9000 + i * 97)], db);
+  }
 
   // Approval workflow: Finance check from 500,000; Director from 2,000,000 (only if no rules exist yet)
   const rules = await one<{ n: number }>('SELECT count(*)::int AS n FROM approval_rules', [], db);
@@ -359,6 +366,95 @@ async function loadDemo(db: PoolClient) {
       await q(`UPDATE claims SET status = 'paid', paid_at = $2, paid_by = $3, pay_method = $4, pay_ref = $5, updated_at = $2 WHERE id = $1`, [id, at(paidDay, 16), ids.thandar, m[0], m[2]], db);
       await ev(ids.thandar, `Paid by ${m[1]}`, m[2], at(paidDay, 16));
     }
+  }
+
+  /* ---- Cash advances: every state, each with its settlement claim where there is one ---- */
+  type AdvState = 'submitted' | 'approved' | 'outstanding' | 'settled' | 'settling';
+  const ADV: { who: string; daysAgo: number; title: string; amount: number; state: AdvState; spend?: [string, string, number][] }[] = [
+    { who: 'aye', daysAgo: 150, title: 'Advance – Naypyitaw trade fair', amount: 900000, state: 'settled', spend: [['Travel', 'Flight Yangon – Naypyitaw return', 230000], ['Accommodation', 'Hotel, 3 nights', 360000], ['Client Entertainment', 'Buyer dinner', 285000]] },
+    { who: 'zaw', daysAgo: 110, title: 'Advance – warehouse repairs materials', amount: 600000, state: 'settled', spend: [['Repairs & Maintenance', 'Roofing sheets and screws', 452000], ['Repairs & Maintenance', 'Labour, 3 days', 180000]] },
+    { who: 'min', daysAgo: 80, title: 'Advance – Mandalay customer visits', amount: 500000, state: 'settled', spend: [['Travel', 'Express bus return', 56000], ['Accommodation', 'Hotel, 2 nights', 190000], ['Meals', 'Meals and client lunch', 148000], ['Transport / Taxi', 'Taxis in Mandalay', 61000]] },
+    { who: 'may', daysAgo: 60, title: 'Advance – product launch event', amount: 1500000, state: 'settled', spend: [['Client Entertainment', 'Event catering', 820000], ['Office Supplies', 'Banners and printing', 540000], ['Transport / Taxi', 'Equipment transport', 140000]] },
+    { who: 'naing', daysAgo: 45, title: 'Advance – Bago delivery run', amount: 300000, state: 'outstanding' },
+    { who: 'phyo', daysAgo: 12, title: 'Advance – Taunggyi distributor visit', amount: 650000, state: 'settling', spend: [['Travel', 'Flight Yangon – Heho return', 298000], ['Accommodation', 'Hotel, 2 nights', 176000], ['Meals', 'Distributor dinner', 132000]] },
+    { who: 'ei', daysAgo: 9, title: 'Advance – network cabling for new office', amount: 450000, state: 'outstanding' },
+    { who: 'aye', daysAgo: 3, title: 'Advance – Mawlamyine market survey', amount: 400000, state: 'submitted' },
+    { who: 'zaw', daysAgo: 2, title: 'Advance – generator spare parts', amount: 750000, state: 'approved' },
+  ];
+  const stagesThrough = async (id: string, owner: string, approver: string | null, total: number, submitted: Date, upto: number) => {
+    const st = await buildStages(db, ids[owner], approver, total);
+    let tt = submitted.getTime();
+    const n = Math.min(upto, st.length);
+    for (let i = 0; i < n; i++) {
+      tt += (3 + R() * 20) * 3600e3;
+      const by = approverFor(st[i]);
+      await q('INSERT INTO claim_approvals (claim_id, stage, label, user_id, user_name, note, at) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, i, st[i].label, by, nameOf(by), '', new Date(tt)], db);
+      await q('INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,$3,$4,$5,$6)', [id, by, nameOf(by), i === st.length - 1 ? 'Approved' : `Approved (level ${i + 1} of ${st.length})`, '', new Date(tt)], db);
+    }
+    return { st, tt, last: n ? approverFor(st[n - 1]) : null };
+  };
+  for (const a of ADV) {
+    const who = PEOPLE.find((p) => p.key === a.who)!, approver = who.manager ? ids[who.manager] : null;
+    const reqDay = iso(new Date(todayD.getTime() - a.daysAgo * DAY)), created = at(reqDay, 9, 30);
+    const advNo = await nextClaimNo(db, created, 'advance');
+    const adv = (await one<Row>(`INSERT INTO claims (kind, claim_no, user_id, title, notes, approver_id, total, needed_by, created_at, updated_at) VALUES ('advance',$1,$2,$3,'',$4,$5,$6,$7,$7) RETURNING id`,
+      [advNo, ids[who.key], a.title, approver, a.amount, reqDay, created], db))!.id as string;
+    await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, amount, sort) VALUES ($1,$2,NULL,$3,$4,0)', [adv, reqDay, a.title, a.amount], db);
+    await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,$3,'Cash advance requested','',$4)`, [adv, ids[who.key], who.name, created], db);
+    const submitted = new Date(created.getTime() + 3600e3);
+    await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,$3,'Submitted','',$4)`, [adv, ids[who.key], who.name, submitted], db);
+    const { st, tt, last } = await stagesThrough(adv, who.key, approver, a.amount, submitted, a.state === 'submitted' ? 0 : 99);
+    if (a.state === 'submitted') {
+      const col = stageColumns(st[0]);
+      await q(`UPDATE claims SET status = 'submitted', submitted_at = $2, stages = $3, stage = 0, approver_id = $4, approver_role = $5 WHERE id = $1`, [adv, submitted, JSON.stringify(st), col.approverId, col.approverRole], db);
+      made++; continue;
+    }
+    await q(`UPDATE claims SET status = 'approved', submitted_at = $2, stages = $3, stage = $4, approver_id = NULL, approver_role = NULL, decided_at = $5, decided_by = $6 WHERE id = $1`,
+      [adv, submitted, JSON.stringify(st), st.length - 1, new Date(tt), last], db);
+    made++;
+    if (a.state === 'approved') continue;
+    // Disburse: small advances from HQ petty cash, larger by bank transfer.
+    const payDay = iso(new Date(Math.min(tt + 20 * 3600e3, todayD.getTime())));
+    if (a.amount <= 700000) {
+      if (bal.hq < a.amount + 300000) await txn('hq', 'topup', 2500000 - bal.hq, payDay, `Replenishment, cheque CHQ-${cheque++}`, 'thandar');
+      await txn('hq', 'payout', -a.amount, payDay, `${advNo} · ${who.name} · Cash advance · ${a.title}`, 'nilar', adv);
+      await q(`UPDATE claims SET status = 'paid', paid_at = $2, paid_by = $3, pay_method = 'petty_cash', pay_ref = $4, fund_id = $5, pay_amount = $6 WHERE id = $1`, [adv, at(payDay, 14), ids.nilar, `PV-A${200 + made}`, funds.hq, a.amount], db);
+      await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,'Nilar Aung','Disbursed by Petty cash',$3,$4)`, [adv, ids.nilar, `PV-A${200 + made}`, at(payDay, 14)], db);
+    } else {
+      await q(`UPDATE claims SET status = 'paid', paid_at = $2, paid_by = $3, pay_method = 'bank', pay_ref = $4, pay_amount = $5 WHERE id = $1`, [adv, at(payDay, 15), ids.thandar, `TRX-A${700000 + made}`, a.amount], db);
+      await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,'Thandar Win','Disbursed by Bank transfer',$3,$4)`, [adv, ids.thandar, `TRX-A${700000 + made}`, at(payDay, 15)], db);
+    }
+    if (!a.spend) continue;
+    // The settlement claim: what was actually spent, linked to the advance.
+    const spentDay = iso(new Date(Math.min(new Date(`${payDay}T00:00:00Z`).getTime() + 5 * DAY, todayD.getTime())));
+    const cCreated = at(spentDay, 17), total = a.spend.reduce((t, x) => t + x[2], 0);
+    const claimNo = await nextClaimNo(db, cCreated);
+    const cl = (await one<Row>(`INSERT INTO claims (claim_no, user_id, title, notes, approver_id, total, advance_id, created_at, updated_at) VALUES ($1,$2,$3,'',$4,$5,$6,$7,$7) RETURNING id`,
+      [claimNo, ids[who.key], `Settlement of ${advNo} – ${a.title.replace(/^Advance – /, '')}`, approver, total, adv, cCreated], db))!.id as string;
+    for (const [i, [cat, desc, amt]] of a.spend.entries()) await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, amount, sort) VALUES ($1,$2,$3,$4,$5,$6)', [cl, spentDay, cats[cat] ?? null, desc, amt, i], db);
+    await q(`INSERT INTO attachments (claim_id, filename, mime, size, data, uploaded_by, created_at) VALUES ($1,'receipts.pdf','application/pdf',0,$2,$3,$4)`, [cl, receiptPdf('Various merchants', claimNo, spentDay, a.spend.map((x) => [x[1], x[2]]), s.currency), ids[who.key], cCreated], db);
+    await q(`UPDATE attachments SET size = length(data) WHERE claim_id = $1`, [cl], db);
+    await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,$3,'Created','',$4), ($1,$2,$3,'Submitted','',$5)`, [cl, ids[who.key], who.name, cCreated, new Date(cCreated.getTime() + 1800e3)], db);
+    const sub2 = new Date(cCreated.getTime() + 1800e3);
+    const r2 = await stagesThrough(cl, who.key, approver, total, sub2, a.state === 'settling' ? 0 : 99);
+    if (a.state === 'settling') {
+      const col = stageColumns(r2.st[0]);
+      await q(`UPDATE claims SET status = 'submitted', submitted_at = $2, stages = $3, stage = 0, approver_id = $4, approver_role = $5 WHERE id = $1`, [cl, sub2, JSON.stringify(r2.st), col.approverId, col.approverRole], db);
+      made++; continue;
+    }
+    const diff = total - a.amount, setDay = iso(new Date(Math.min(r2.tt + 24 * 3600e3, todayD.getTime())));
+    if (diff !== 0) {
+      if (diff > 0 && bal.hq < diff + 300000) await txn('hq', 'topup', 2500000 - bal.hq, setDay, `Replenishment, cheque CHQ-${cheque++}`, 'thandar');
+      await txn('hq', diff > 0 ? 'payout' : 'return', -diff, setDay, `${claimNo} · ${who.name} · ${diff > 0 ? 'Settlement, balance paid' : 'Settlement, unused advance returned'}`, 'nilar', cl);
+    }
+    await q(`UPDATE claims SET status = 'paid', submitted_at = $2, stages = $3, stage = $4, approver_id = NULL, approver_role = NULL, decided_at = $5, decided_by = $6,
+               paid_at = $7, paid_by = $8, pay_method = 'petty_cash', pay_ref = $9, fund_id = $10, pay_amount = $11 WHERE id = $1`,
+      [cl, sub2, JSON.stringify(r2.st), r2.st.length - 1, new Date(r2.tt), r2.last, at(setDay, 15), ids.nilar, `PV-S${300 + made}`, diff !== 0 ? funds.hq : null, diff], db);
+    await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,'Nilar Aung',$3,'',$4)`, [cl, ids.nilar, diff > 0 ? 'Settled: difference paid by Petty cash' : diff < 0 ? 'Settled: unused advance returned by Petty cash' : 'Settled: no difference', at(setDay, 15)], db);
+    await q(`UPDATE claims SET status = 'settled', settled_at = $2 WHERE id = $1`, [adv, at(setDay, 15)], db);
+    await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,'Nilar Aung',$3,$4,$5)`,
+      [adv, ids.nilar, `Settled by ${claimNo}`, diff > 0 ? `Company paid the difference: ${diff.toLocaleString()}` : diff < 0 ? `Employee returned: ${(-diff).toLocaleString()}` : 'Expenses equal the advance', at(setDay, 15)], db);
+    made++;
   }
 
   // A monthly cash count that was slightly short, as happens in real life.

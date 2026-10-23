@@ -16,41 +16,70 @@ const STATUSES: Record<Basis, string[]> = {
   spent: ['approved', 'paid'], paid: ['paid'], pending: ['submitted'], all: ['submitted', 'approved', 'paid', 'rejected'],
 };
 
-export async function dashboard(user: PublicUser, year: number) {
+/** Months (YYYY-MM) from the first to the last day of a period, for the monthly chart. */
+export function monthsIn(from: string, to: string) {
+  const out: string[] = [];
+  let y = Number(from.slice(0, 4)), m = Number(from.slice(5, 7));
+  const ey = Number(to.slice(0, 4)), em = Number(to.slice(5, 7));
+  while ((y < ey || (y === ey && m <= em)) && out.length < 120) { out.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } }
+  return out;
+}
+
+/** Cash advance figures for the people this user may see. Outstanding = disbursed and not yet settled. */
+async function advanceSummary(all: boolean, userId: string, from: string, to: string) {
+  const p: unknown[] = [from, to];
+  const who = all ? 'TRUE' : `c.user_id = $${p.push(userId)}`;
+  const r = await q<Row>(`SELECT
+      count(*) FILTER (WHERE c.status = 'paid')::int AS open_n, COALESCE(sum(c.total) FILTER (WHERE c.status = 'paid'), 0)::numeric AS open_total,
+      count(*) FILTER (WHERE c.status IN ('submitted','approved'))::int AS pending_n, COALESCE(sum(c.total) FILTER (WHERE c.status IN ('submitted','approved')), 0)::numeric AS pending_total,
+      count(*) FILTER (WHERE c.paid_at::date BETWEEN $1 AND $2)::int AS issued_n, COALESCE(sum(c.total) FILTER (WHERE c.paid_at::date BETWEEN $1 AND $2), 0)::numeric AS issued_total,
+      count(*) FILTER (WHERE c.status = 'settled' AND c.settled_at::date BETWEEN $1 AND $2)::int AS settled_n,
+      COALESCE(sum(c.total) FILTER (WHERE c.status = 'settled' AND c.settled_at::date BETWEEN $1 AND $2), 0)::numeric AS settled_total,
+      count(*) FILTER (WHERE c.status = 'paid' AND COALESCE(c.needed_by, c.paid_at::date) < current_date - 30)::int AS overdue_n
+    FROM claims c WHERE c.kind = 'advance' AND ${who}`, p);
+  const x = r[0];
+  return { outstanding: { count: x.open_n, total: x.open_total }, pending: { count: x.pending_n, total: x.pending_total },
+    issued: { count: x.issued_n, total: x.issued_total }, settled: { count: x.settled_n, total: x.settled_total }, overdue: x.overdue_n as number };
+}
+
+export async function dashboard(user: PublicUser, range: { from: string; to: string }) {
   const all = can(user, 'report.view_all');
-  const scope = all ? 'TRUE' : 'c.user_id = $2';
-  const p = all ? [year] : [year, user.id];
+  const { from, to } = range;
+  const p: unknown[] = [from, to];
+  const scope = all ? 'TRUE' : `c.user_id = $${p.push(user.id)}`;
+  // Spending = expense claims only (advances are money lent, counted when their expenses are claimed).
   const [months, cats, years, counts] = await Promise.all([
-    q<Row>(`SELECT EXTRACT(MONTH FROM i.expense_date)::int AS m,
+    q<Row>(`SELECT to_char(i.expense_date, 'YYYY-MM') AS m,
                    COALESCE(sum(i.amount) FILTER (WHERE c.status IN ('approved','paid')), 0)::numeric AS spent,
                    COALESCE(sum(i.amount) FILTER (WHERE c.status = 'submitted'), 0)::numeric AS pending
               FROM claim_items i JOIN claims c ON c.id = i.claim_id
-             WHERE EXTRACT(YEAR FROM i.expense_date) = $1 AND ${scope} GROUP BY 1`, p),
+             WHERE c.kind = 'claim' AND i.expense_date BETWEEN $1 AND $2 AND ${scope} GROUP BY 1`, p),
     q<Row>(`SELECT COALESCE(cat.name, 'Uncategorised') AS name, sum(i.amount)::numeric AS total, max(cat.yearly_budget) AS budget
               FROM claim_items i JOIN claims c ON c.id = i.claim_id LEFT JOIN categories cat ON cat.id = i.category_id
-             WHERE EXTRACT(YEAR FROM i.expense_date) = $1 AND c.status IN ('approved','paid') AND ${scope} GROUP BY 1 ORDER BY 2 DESC`, p),
+             WHERE c.kind = 'claim' AND i.expense_date BETWEEN $1 AND $2 AND c.status IN ('approved','paid') AND ${scope} GROUP BY 1 ORDER BY 2 DESC`, p),
     q<Row>(`SELECT EXTRACT(YEAR FROM i.expense_date)::int AS year, sum(i.amount)::numeric AS total, count(DISTINCT c.id)::int AS claims
               FROM claim_items i JOIN claims c ON c.id = i.claim_id
-             WHERE c.status IN ('approved','paid') AND ${all ? 'TRUE' : 'c.user_id = $1'} GROUP BY 1 ORDER BY 1 DESC`, all ? [] : [user.id]),
-    q<Row>(`SELECT c.status, count(*)::int AS n, COALESCE(sum(c.total),0)::numeric AS total FROM claims c WHERE ${all ? 'TRUE' : 'c.user_id = $1'} GROUP BY 1`, all ? [] : [user.id]),
+             WHERE c.kind = 'claim' AND c.status IN ('approved','paid') AND ${all ? 'TRUE' : 'c.user_id = $1'} GROUP BY 1 ORDER BY 1 DESC`, all ? [] : [user.id]),
+    q<Row>(`SELECT c.status, count(*)::int AS n, COALESCE(sum(c.total),0)::numeric AS total FROM claims c WHERE c.kind = 'claim' AND ${all ? 'TRUE' : 'c.user_id = $1'} GROUP BY 1`, all ? [] : [user.id]),
   ]);
-  const byMonth = Array.from({ length: 12 }, (_, i) => {
-    const r = months.find((x) => x.m === i + 1);
-    return { month: i + 1, spent: r?.spent ?? 0, pending: r?.pending ?? 0 };
+  const byMonth = monthsIn(from, to).map((m) => {
+    const r = months.find((x) => x.m === m);
+    return { month: m, spent: r?.spent ?? 0, pending: r?.pending ?? 0 };
   });
   const status = Object.fromEntries(counts.map((r) => [r.status, { count: r.n, total: r.total }]));
-  const [toApprove, recent, funds] = await Promise.all([
+  const [toApprove, recent, funds, advances] = await Promise.all([
     !(can(user, 'claim.approve') || can(user, 'claim.approve_final') || can(user, 'claim.approve_any')) ? Promise.resolve([]) : listClaims(user, { scope: 'approvals', limit: 100 }),
     listClaims(user, { scope: all ? 'all' : 'mine', limit: 8 }),
     listFunds(user, true),
+    advanceSummary(all, user.id, from, to),
   ]);
   return {
-    year, scope: all ? 'company' : 'mine',
-    yearTotal: byMonth.reduce((s, m) => s + m.spent, 0),
-    yearPending: byMonth.reduce((s, m) => s + m.pending, 0),
+    from, to, scope: all ? 'company' : 'mine',
+    total: byMonth.reduce((s, m) => s + m.spent, 0),
+    pending: byMonth.reduce((s, m) => s + m.pending, 0),
     byMonth, byCategory: cats.map((c) => ({ name: c.name, total: c.total, budget: c.budget })),
     years: years.map((y) => ({ year: y.year, total: y.total, claims: y.claims })),
-    status,
+    status, advances,
     toApprove: { count: toApprove.length, total: toApprove.reduce((s, c) => s + c.total, 0) },
     funds, recent,
   };
@@ -70,7 +99,7 @@ export async function reportRows(user: PublicUser, f: ReportFilter) {
   const p: unknown[] = [];
   const v = (x: unknown) => { p.push(x); return `$${p.length}`; };
   const { from, to } = periodOf(f);
-  const where = [`i.expense_date BETWEEN ${v(from)} AND ${v(to)}`, `c.status = ANY(${v(STATUSES[f.basis])})`];
+  const where = [`c.kind = 'claim'`, `i.expense_date BETWEEN ${v(from)} AND ${v(to)}`, `c.status = ANY(${v(STATUSES[f.basis])})`];
   const uid = can(user, 'report.view_all') ? f.userId : user.id;
   if (uid) where.push(`c.user_id = ${v(uid)}`);
   if (f.categoryId) where.push(`i.category_id = ${v(f.categoryId)}`);
@@ -95,8 +124,10 @@ function group(rows: Row[], key: (r: Row) => string) {
 
 export async function report(user: PublicUser, f: ReportFilter) {
   const rows = await reportRows(user, f);
-  const byMonth = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, total: 0, count: 0 }));
-  for (const r of rows) { const m = byMonth[Number(r.expense_date.slice(5, 7)) - 1]; m.total += r.amount; m.count++; }
+  const { from, to } = periodOf(f);
+  const byMonth = monthsIn(from, to).map((m) => ({ month: m, total: 0, count: 0 }));
+  for (const r of rows) { const m = byMonth.find((x) => x.month === r.expense_date.slice(0, 7)); if (m) { m.total += r.amount; m.count++; } }
+  const advances = await advanceRows(user, f);
   const budgets = await q<Row>('SELECT name, yearly_budget FROM categories WHERE yearly_budget IS NOT NULL');
   return {
     total: rows.reduce((s, r) => s + r.amount, 0),
@@ -107,7 +138,30 @@ export async function report(user: PublicUser, f: ReportFilter) {
     byDepartment: group(rows, (r) => r.department || '—'),
     rows: rows.map((r) => ({ id: r.id, date: r.expense_date, claimId: r.claim_id, claimNo: r.claim_no, title: r.title, employee: r.employee, department: r.department,
       category: r.category, description: r.description, amount: r.amount, status: r.status })),
+    advances: advances.map((a) => ({ id: a.id, advanceNo: a.claim_no, title: a.title, employee: a.employee, status: a.status, amount: a.total,
+      requested: a.req_day, disbursed: a.paid_day, settledBy: a.settle_no || '', settleClaimId: a.settle_id || null, expenses: a.settle_total ?? null,
+      difference: a.settle_pay ?? null })),
+    advanceTotals: {
+      issued: advances.filter((a) => a.paid_day).reduce((t, a) => t + a.total, 0),
+      outstanding: advances.filter((a) => a.status === 'paid').reduce((t, a) => t + a.total, 0),
+      settled: advances.filter((a) => a.status === 'settled').reduce((t, a) => t + a.total, 0),
+    },
   };
+}
+
+/** Advances requested in the period (by request date), with how each was settled. Same visibility as the report. */
+export async function advanceRows(user: PublicUser, f: ReportFilter) {
+  const { from, to } = periodOf(f);
+  const p: unknown[] = [from, to];
+  const where = [`c.kind = 'advance'`, `c.status <> 'draft'`, `COALESCE(c.submitted_at, c.created_at)::date BETWEEN $1 AND $2`];
+  const uid = can(user, 'report.view_all') ? f.userId : user.id;
+  if (uid) where.push(`c.user_id = $${p.push(uid)}`);
+  return q<Row>(`SELECT c.id, c.claim_no, c.title, c.status, c.total, u.name AS employee,
+                        to_char(COALESCE(c.submitted_at, c.created_at), 'YYYY-MM-DD') AS req_day, to_char(c.paid_at, 'YYYY-MM-DD') AS paid_day,
+                        s.id AS settle_id, s.claim_no AS settle_no, s.total AS settle_total, s.pay_amount AS settle_pay
+                   FROM claims c JOIN users u ON u.id = c.user_id
+                   LEFT JOIN LATERAL (SELECT x.* FROM claims x WHERE x.advance_id = c.id AND x.status <> 'cancelled' ORDER BY x.created_at DESC LIMIT 1) s ON true
+                  WHERE ${where.join(' AND ')} ORDER BY COALESCE(c.submitted_at, c.created_at)`, p);
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -167,6 +221,17 @@ export async function reportXlsx(user: PublicUser, f: ReportFilter) {
   head(emp, 'Totals by employee', [{ header: 'Employee', key: 'e', width: 26 }, { header: 'Items', key: 'n', width: 8 }, { header: 'Total', key: 't', width: 16, money: true }]);
   for (const g of group(rows, (r) => r.employee)) emp.addRow([g.name, g.count, g.total]);
 
+  const adv = await advanceRows(user, f);
+  if (adv.length) {
+    const ws = wb.addWorksheet('Cash advances');
+    head(ws, 'Cash advances', [
+      { header: 'Advance no', key: 'n', width: 16 }, { header: 'Requested', key: 'r', width: 12 }, { header: 'Employee', key: 'e', width: 20 },
+      { header: 'Purpose', key: 'p', width: 32 }, { header: 'Amount', key: 'a', width: 14, money: true }, { header: 'Status', key: 's', width: 11 },
+      { header: 'Disbursed', key: 'd', width: 12 }, { header: 'Settled by claim', key: 'c', width: 16 }, { header: 'Expenses', key: 'x', width: 14, money: true },
+      { header: 'Company paid (+) / returned (−)', key: 'm', width: 22, money: true },
+    ]);
+    for (const a of adv) ws.addRow([a.claim_no, a.req_day, a.employee, a.title, a.total, a.status === 'paid' ? 'outstanding' : a.status, a.paid_day || '', a.settle_no || '', a.settle_total ?? null, a.settle_pay ?? null]);
+  }
   if (can(user, 'report.view_all') && (can(user, 'petty.view') || can(user, 'petty.manage'))) {
     const pt = await q<Row>(`SELECT t.*, pf.name AS fund, c.claim_no FROM petty_txns t JOIN petty_funds pf ON pf.id = t.fund_id LEFT JOIN claims c ON c.id = t.claim_id
                               WHERE t.txn_date BETWEEN $1 AND $2 ORDER BY pf.name, t.txn_date, t.created_at`, [from, to]);
