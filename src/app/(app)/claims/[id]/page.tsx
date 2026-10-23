@@ -3,12 +3,13 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ClaimForm } from '@/components/ClaimForm';
+import { AdvanceForm } from '@/components/AdvanceForm';
 import { FilePicker, Thumbs } from '@/components/Attachments';
 import { Icon, Loading, Modal, StatusBadge, useApp, useLoad } from '@/components/ui';
-import { api, fmtDate, fmtDateTime, today } from '@/lib/client';
+import { api, downloadUrl, fmtDate, fmtDateTime, today } from '@/lib/client';
 import type { Claim, Fund, PayMethod } from '@/lib/types';
 
-type Actions = Record<'edit' | 'submit' | 'withdraw' | 'cancel' | 'delete' | 'approve' | 'reject' | 'pay' | 'unpay', boolean>;
+type Actions = Record<'edit' | 'submit' | 'withdraw' | 'cancel' | 'delete' | 'approve' | 'reject' | 'pay' | 'unpay' | 'settle', boolean>;
 
 export default function ClaimPage() {
   const { id } = useParams<{ id: string }>();
@@ -28,7 +29,7 @@ export default function ClaimPage() {
   if (editing) return (
     <div className="page">
       <div className="page-head"><div className="row"><button className="btn ghost icon" onClick={() => setEditing(false)} aria-label="Back"><Icon name="arrowLeft" /></button><h1>Edit {c.claimNo}</h1></div></div>
-      <ClaimForm claim={c} onSaved={() => { setEditing(false); reload(); }} />
+      {c.kind === 'advance' ? <AdvanceForm claim={c} onSaved={() => { setEditing(false); reload(); }} /> : <ClaimForm claim={c} onSaved={() => { setEditing(false); reload(); }} />}
     </div>
   );
 
@@ -59,23 +60,43 @@ export default function ClaimPage() {
         <div className="row" style={{ minWidth: 0 }}>
           <button className="btn ghost icon" onClick={() => router.back()} aria-label="Back"><Icon name="arrowLeft" /></button>
           <div style={{ minWidth: 0 }}>
-            <div className="row wrap" style={{ gap: 8 }}><h1 className="ellipsis">{c.title}</h1><StatusBadge status={c.status} /></div>
-            <div className="muted small">{c.claimNo} · {c.userName}{c.department ? ` · ${c.department}` : ''}</div>
+            <div className="row wrap" style={{ gap: 8 }}>{c.kind === 'advance' && <span className="badge t-amber">Cash advance</span>}<h1 className="ellipsis">{c.title}</h1><StatusBadge status={c.status} kind={c.kind} /></div>
+            <div className="muted small">{c.claimNo} · {c.userName}{c.department ? ` · ${c.department}` : ''}{c.projectId && <> · Project {can('project.manage') || can('report.view_all') ? <Link href={`/projects/${c.projectId}`}>{c.projectCode ? `${c.projectCode} ` : ''}{c.projectName}</Link> : <b>{c.projectCode ? `${c.projectCode} ` : ''}{c.projectName}</b>}</>}</div>
           </div>
         </div>
-        <div className="num" style={{ fontSize: 24, fontWeight: 750 }}>{money(c.total)}</div>
+        <div className="row wrap" style={{ gap: 10 }}>
+          {c.status !== 'draft' && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/form`, `${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="download" /> {c.kind === 'advance' ? 'Advance form' : 'Claim form'} (PDF)</button>}
+          {c.status !== 'draft' && (c.kind === 'advance' || c.advanceId) && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/settlement-form`, `Advance-Settlement-${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="file" /> Settlement form (PDF)</button>}
+          {c.status !== 'draft' && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/voucher`, `Voucher-${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="file" /> Voucher (PDF)</button>}
+          <div className="num" style={{ fontSize: 24, fontWeight: 750 }}>{money(c.total)}</div>
+        </div>
       </div>
 
       {err && <div className="alert error">{err}</div>}
       {c.status === 'rejected' && <div className="alert error"><b>Rejected by {c.decidedByName}:</b> {c.decisionNote}</div>}
       {c.status === 'submitted' && <div className="alert info">Waiting for {c.stages.length > 1 ? `level ${c.stage + 1} of ${c.stages.length}: ` : ''}<b>{c.approverName || c.approverRoleName || c.stages[c.stage]?.label || 'the approval team'}</b>{c.approverRoleName ? ' (anyone with this role)' : ''}.</div>}
-      {c.status === 'approved' && <div className="alert info">Approved by {c.decidedByName}{c.decisionNote ? ` — “${c.decisionNote}”` : ''}. Waiting for payment.</div>}
-      {c.status === 'paid' && <div className="alert ok">Paid {fmtDate(c.paidAt)} by {c.payMethodName}{c.fundId ? <> (<Link href={`/petty-cash/${c.fundId}`}>{c.fundName}</Link>)</> : null}{c.payRef ? ` · Ref ${c.payRef}` : ''}{c.paidByName ? ` · by ${c.paidByName}` : ''}.</div>}
+      {c.status === 'approved' && <div className="alert info">Approved by {c.decidedByName}{c.decisionNote ? ` — “${c.decisionNote}”` : ''}. {c.kind === 'advance' ? 'Waiting to be disbursed.' : c.advanceId ? 'Waiting for settlement by finance.' : 'Waiting for payment.'}</div>}
+      {c.kind === 'advance' && c.status === 'paid' && (
+        <div className="alert warn">Disbursed {fmtDate(c.paidAt)} by {c.payMethodName}{c.fundName ? ` (${c.fundName})` : ''}. <b>Not settled yet.</b> {c.settlement
+          ? <>Being settled by <Link href={`/claims/${c.settlement.id}`}>{c.settlement.claimNo}</Link> ({c.settlement.status}).</>
+          : <>After spending it, settle it with an expense claim{a.settle ? ' — use “Settle with expense claim” below' : ''}.</>}</div>
+      )}
+      {c.kind === 'advance' && c.status === 'settled' && c.settlement && <div className="alert ok">Settled by <Link href={`/claims/${c.settlement.id}`}>{c.settlement.claimNo}</Link> (expenses {money(c.settlement.total)}). {(c.settlement.payAmount ?? 0) > 0 ? `The company paid the difference: ${money(c.settlement.payAmount ?? 0)}.` : (c.settlement.payAmount ?? 0) < 0 ? `${c.userName} returned ${money(-(c.settlement.payAmount ?? 0))}.` : 'No difference.'}</div>}
+      {c.advanceId && c.advanceTotal !== null && (
+        <div className="card card-pad">
+          <div className="row between wrap small"><span>Settles cash advance <Link href={`/claims/${c.advanceId}`}><b>{c.advanceNo}</b></Link></span><span className="num">{money(c.advanceTotal)}</span></div>
+          <div className="row between wrap small"><span>Expenses on this claim</span><span className="num">{money(c.total)}</span></div>
+          <div className="row between wrap" style={{ marginTop: 6, fontWeight: 700 }}>
+            <span>{c.total >= c.advanceTotal ? 'Company pays the employee' : 'Employee returns'}</span><span className="num" style={{ color: 'var(--primary)' }}>{money(Math.abs(c.total - c.advanceTotal))}</span>
+          </div>
+        </div>
+      )}
+      {c.status === 'paid' && c.kind !== 'advance' && <div className="alert ok">{c.advanceId ? 'Settled' : 'Paid'} {fmtDate(c.paidAt)} by {c.payMethodName}{c.fundId ? <> (<Link href={`/petty-cash/${c.fundId}`}>{c.fundName}</Link>)</> : null}{c.payRef ? ` · Ref ${c.payRef}` : ''}{c.paidByName ? ` · by ${c.paidByName}` : ''}.</div>}
 
       <div className="grid two" style={{ alignItems: 'start' }}>
         <div className="stack">
           <div className="card">
-            <div className="card-head"><h2>Expense items</h2><span className="tiny muted">{c.items?.length} item(s)</span></div>
+            <div className="card-head"><h2>{c.kind === 'advance' ? 'Advance details' : 'Expense items'}</h2><span className="tiny muted">{c.kind === 'advance' ? (c.neededBy ? `needed by ${fmtDate(c.neededBy)}` : '') : `${c.items?.length} item(s)`}</span></div>
             <div className="table-wrap">
               <table className="table">
                 <thead><tr><th>Date</th><th>Description</th><th className="right">Amount</th></tr></thead>
@@ -83,7 +104,7 @@ export default function ClaimPage() {
                   {c.items?.map((i) => (
                     <tr key={i.id}>
                       <td className="small" style={{ whiteSpace: 'nowrap' }}>{fmtDate(i.expenseDate)}</td>
-                      <td><div>{i.description}</div>{i.categoryName && <div className="tiny muted">{i.categoryName}</div>}</td>
+                      <td><div>{i.description}</div>{(i.categoryName || i.projectName || i.invoiceNo || (i.qty ?? 1) !== 1) && <div className="tiny muted">{[i.invoiceNo && `Inv ${i.invoiceNo}`, (i.qty ?? 1) !== 1 && `Qty ${i.qty}`, i.categoryName, i.projectName && `Project: ${i.projectName}`].filter(Boolean).join(' · ')}</div>}</td>
                       <td className="right num" style={{ fontWeight: 600 }}>{money(i.amount)}</td>
                     </tr>
                   ))}
@@ -149,7 +170,8 @@ export default function ClaimPage() {
         <div className="action-bar sticky">
           {a.approve && <button className="btn success" onClick={() => setDialog('approve')} disabled={busy}><Icon name="check" /> Approve</button>}
           {a.reject && <button className="btn danger" onClick={() => setDialog('reject')} disabled={busy}>Reject</button>}
-          {a.pay && <button className="btn primary" onClick={() => setDialog('pay')} disabled={busy}><Icon name="wallet" /> Pay</button>}
+          {a.pay && <button className="btn primary" onClick={() => setDialog('pay')} disabled={busy}><Icon name="wallet" /> {c.kind === 'advance' ? 'Disburse' : c.advanceId ? 'Settle' : 'Pay'}</button>}
+          {a.settle && !c.settlement && <button className="btn primary" onClick={() => router.push(`/claims/new?advance=${c.id}`)}><Icon name="receipt" /> Settle with expense claim</button>}
           {a.submit && <button className="btn primary" onClick={() => act('submit', {}, 'Submitted for approval')} disabled={busy}><Icon name="send" /> Submit</button>}
           {a.edit && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
           {a.withdraw && <button className="btn" onClick={() => act('withdraw', {}, 'Moved back to draft')} disabled={busy}>Withdraw</button>}
@@ -201,14 +223,20 @@ function PayDialog({ claim, busy, err, onClose, onPay }: { claim: Claim; busy: b
   const m = methods.find((x) => x.key === methodKey) ?? methods[0];
   const petty = m?.kind === 'petty_cash';
   const fund = funds.find((f) => f.id === (fundId || funds[0]?.id));
-  const short = petty && fund && fund.balance < claim.total;
+  // Settling an advance moves only the difference (negative = cash coming back).
+  const amount = claim.advanceTotal !== null && claim.advanceId ? claim.total - claim.advanceTotal : claim.total;
+  const verb = claim.kind === 'advance' ? 'Disburse' : claim.advanceId ? (amount > 0 ? 'Pay difference' : amount < 0 ? 'Receive return' : 'Settle') : 'Pay';
+  const short = petty && fund && amount > 0 && fund.balance < amount;
   return (
-    <Modal title={`Pay ${claim.claimNo}`} onClose={onClose} footer={<>
+    <Modal title={`${claim.kind === 'advance' ? 'Disburse' : claim.advanceId ? 'Settle' : 'Pay'} ${claim.claimNo}`} onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Close</button>
-      <button className="btn primary" disabled={busy || !m || !!short || (petty && !fund)} onClick={() => onPay({ method: m!.key, fundId: petty ? fund!.id : null, ref, date })}>{busy ? 'Saving…' : `Pay ${money(claim.total)}`}</button>
+      <button className="btn primary" disabled={busy || !m || !!short || (petty && !fund)} onClick={() => onPay({ method: m!.key, fundId: petty ? fund!.id : null, ref, date })}>{busy ? 'Saving…' : `${verb}${amount ? ` ${money(Math.abs(amount))}` : ''}`}</button>
     </>}>
       <div className="stack">
         {err && <div className="alert error">{err}</div>}
+        {claim.advanceId && claim.advanceTotal !== null && (
+          <div className="alert info small">Advance {claim.advanceNo}: {money(claim.advanceTotal)} · expenses {money(claim.total)} → {amount > 0 ? <>pay the employee <b>{money(amount)}</b></> : amount < 0 ? <>the employee returns <b>{money(-amount)}</b> (choose how it comes back)</> : <>nothing to pay or return</>}.</div>
+        )}
         {!data ? <Loading /> : <>
           <div className="chips" role="radiogroup" aria-label="Payment method">
             {methods.map((x) => <button key={x.key} type="button" role="radio" aria-checked={m?.key === x.key} className={`chip${m?.key === x.key ? ' on' : ''}`} onClick={() => setMethodKey(x.key)}>{x.name}</button>)}
@@ -220,7 +248,7 @@ function PayDialog({ claim, busy, err, onClose, onPay }: { claim: Claim; busy: b
                   {funds.map((f) => <option key={f.id} value={f.id}>{f.name} — balance {money(f.balance)}</option>)}
                 </select>
               </label>
-              {fund && <div className={`alert ${short ? 'error' : 'info'}`}>{short ? `Not enough cash: ${fund.name} has ${money(fund.balance)}. Top it up first.` : `Balance after paying: ${money(fund.balance - claim.total)}`}</div>}
+              {fund && <div className={`alert ${short ? 'error' : 'info'}`}>{short ? `Not enough cash: ${fund.name} has ${money(fund.balance)}. Top it up first.` : `Balance after: ${money(fund.balance - amount)}`}</div>}
             </>
           ))}
           <div className="form-grid">

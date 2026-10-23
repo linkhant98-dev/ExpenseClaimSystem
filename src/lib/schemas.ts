@@ -9,11 +9,32 @@ export const ClaimSchema = z.object({
   approverId: id.nullable().default(null),
   items: z.array(z.object({
     expenseDate: date,
+    invoiceNo: z.string().trim().max(60).default(''),
     categoryId: id.nullable().default(null),
+    projectId: id.nullable().default(null),
     description: z.string().trim().min(1, 'required').max(500),
+    qty: z.number().positive('must be more than 0').max(1e6).default(1),
     amount: z.number().positive('must be more than 0').max(1e11),
   })).max(100).default([]),
+  advanceId: id.nullable().default(null),
+  projectId: id.nullable().default(null),
 });
+
+export const AdvanceSchema = z.object({
+  title: z.string().trim().min(1, 'required').max(200),
+  notes: z.string().max(2000).default(''),
+  approverId: id.nullable().default(null),
+  projectId: id.nullable().default(null),
+  /** What the money is for, line by line; the advance is their total. */
+  items: z.array(z.object({
+    description: z.string().trim().min(1, 'required').max(500),
+    qty: z.number().positive('must be more than 0').max(1e6).default(1),
+    amount: z.number().positive('must be more than 0').max(1e11),
+  })).max(50).default([]),
+  /** Older single-amount requests (no items). */
+  amount: z.number().positive('must be more than 0').max(1e11).optional(),
+  neededBy: date.nullable().default(null),
+}).refine((b) => b.items.length > 0 || b.amount !== undefined, { message: 'Add at least one item with an amount.', path: ['items'] });
 
 export const ActionSchema = z.object({
   action: z.enum(['submit', 'approve', 'reject', 'pay', 'unpay', 'withdraw', 'cancel']),
@@ -42,11 +63,32 @@ export const TxnSchema = z.object({
   note: z.string().max(500).default(''),
 });
 
+export const CashExpenseSchema = z.object({
+  date,
+  description: z.string().trim().min(1, 'required').max(500),
+  categoryId: id.nullable().default(null),
+  projectId: id.nullable().default(null),
+  amount: z.number().positive('must be more than 0').max(1e11),
+});
+
+export const ProjectSchema = z.object({
+  code: z.string().trim().max(20).regex(/^[A-Za-z0-9._/-]*$/, 'letters, numbers, - _ / . only').default(''),
+  name: z.string().trim().min(1, 'required').max(100),
+  client: z.string().trim().max(150).default(''),
+  managerId: id.nullable().default(null),
+  budget: z.number().min(0).max(1e13).nullable().default(null),
+  startDate: date.nullable().default(null),
+  endDate: date.nullable().default(null),
+  status: z.enum(['active', 'on_hold', 'closed']).default('active'),
+  description: z.string().trim().max(2000).default(''),
+});
+
 export const UserSchema = z.object({
   username: z.string().trim().min(2).max(50).regex(/^[a-zA-Z0-9._-]+$/, 'letters, numbers, . _ - only'),
   name: z.string().trim().min(1).max(100),
   email: z.string().trim().max(200).default(''),
   department: z.string().max(100).default(''),
+  position: z.string().trim().max(100).default(''),
   role: z.string().trim().min(1).max(60),
   approverId: id.nullable().default(null),
   telegramChatId: z.string().max(50).default(''),
@@ -66,9 +108,12 @@ export const ProfileSchema = z.object({
 
 export const CategorySchema = z.object({
   name: z.string().trim().min(1).max(100),
+  group: z.string().trim().max(100).default(''),
   yearlyBudget: z.number().min(0).nullable().default(null),
   active: z.boolean().default(true),
 });
+
+const signer = z.object({ label: z.string().trim().min(1).max(40), who: z.enum(['none', 'claimant', 'approver', 'final', 'cashier', 'level1', 'level2', 'level3']) });
 
 export const SettingsSchema = z.object({
   companyName: z.string().trim().min(1).max(100),
@@ -81,6 +126,21 @@ export const SettingsSchema = z.object({
   supportEmail: z.string().trim().max(200).default(''),
   appName: z.string().trim().min(1).max(40),
   primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'use a colour like #008b47'),
+  advanceNoFormat: z.string().trim().min(3).max(40).refine((f) => /\{SEQ[3-8]\}/.test(f), 'must contain a sequence like {SEQ5}')
+    .refine((f) => /^[A-Za-z0-9{}\-_/.]+$/.test(f), 'letters, numbers, - _ / . and {tokens} only'),
   claimNoFormat: z.string().trim().min(3).max(40).refine((f) => /\{SEQ[3-8]\}/.test(f), 'must contain a sequence like {SEQ5}')
     .refine((f) => /^[A-Za-z0-9{}\-_/.]+$/.test(f), 'letters, numbers, - _ / . and {tokens} only'),
+  lhCompany: z.string().trim().max(120),
+  lhAddress: z.string().trim().max(400),
+  lhPhone: z.string().trim().max(100),
+  lhEmail: z.string().trim().max(150),
+  lhColor: z.string().regex(/^(#[0-9a-fA-F]{6})?$/, 'use a colour like #00b140'),
+  voucherTitle: z.string().trim().min(1).max(60),
+  voucherSigners: z.array(signer).max(5),
+  settleTitle: z.string().trim().min(1).max(60),
+  settleSigners: z.array(signer).max(6),
+  settlePaper: z.enum(['Letter', 'A4']),
+  voucherSignatures: z.boolean(),
+  voucherQty: z.boolean(),
+  voucherPaper: z.enum(['A5', 'A4']),
 }).partial();

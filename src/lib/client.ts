@@ -43,6 +43,7 @@ export const STATUS: Record<ClaimStatus, { label: string; tone: string }> = {
   rejected: { label: 'Rejected', tone: 'red' },
   paid: { label: 'Paid', tone: 'green' },
   cancelled: { label: 'Cancelled', tone: 'gray' },
+  settled: { label: 'Settled', tone: 'green' },
 };
 
 /** Shrinks photos to at most 1800px / JPEG so uploads stay small and fast on mobile data. PDFs and small files pass through. */
