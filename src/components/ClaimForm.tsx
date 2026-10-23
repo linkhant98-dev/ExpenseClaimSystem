@@ -19,6 +19,7 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
   const [title, setTitle] = useState(claim?.title ?? '');
   const [notes, setNotes] = useState(claim?.notes ?? '');
   const [approverId, setApproverId] = useState<string>(claim ? claim.approverId ?? '' : user.approverId ?? '');
+  const [projectId, setProjectId] = useState<string>(claim?.projectId ?? '');
   const [rows, setRows] = useState<Row[]>(claim?.items?.length
     ? claim.items.map((i) => ({ key: i.id!, expenseDate: i.expenseDate, invoiceNo: i.invoiceNo ?? '', categoryId: i.categoryId ?? '', projectId: i.projectId ?? '', description: i.description, qty: String(i.qty ?? 1), amount: String(i.amount) }))
     : [blank()]);
@@ -45,6 +46,11 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
   }, [user.id]);
 
   const total = rows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
+  /** The claim's project goes onto every line that had the old one (or none); lines set to another project keep it. */
+  const pickProject = (id: string) => {
+    setRows((rs) => rs.map((r) => (!r.projectId || r.projectId === projectId ? { ...r, projectId: id } : r)));
+    setProjectId(id);
+  };
   const set = (key: string, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const addFiles = (files: File[]) => setPending((p) => [...p, ...files.map((file) => ({ key: Math.random().toString(36).slice(2), file, url: URL.createObjectURL(file) }))]);
 
@@ -59,7 +65,7 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
     if (submit && !items.length) return setError('Add at least one expense item.');
     setBusy(submit ? 'submit' : 'save');
     try {
-      const body = { title, notes, approverId: approverId || null, items, advanceId: advanceId || null };
+      const body = { title, notes, approverId: approverId || null, items, advanceId: advanceId || null, projectId: projectId || null };
       const id = claim ? claim.id : (await api<{ id: string }>('claims', { body })).id;
       if (claim) await api(`claims/${id}`, { method: 'PUT', body });
       if (pending.length) {
@@ -96,10 +102,11 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
             {approvers.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
+        <label className="field">Project (optional)<ProjectSelect projects={projects} value={projectId} onChange={pickProject} current={claim?.projectName} /></label>
         <label className="field">Notes (optional)<input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Purpose, client…" maxLength={2000} /></label>
         {(advances.length > 0 || advanceId) && (
           <label className="field full">Settle a cash advance (optional)
-            <select className="input" value={advanceId} onChange={(e) => setAdvanceId(e.target.value)}>
+            <select className="input" value={advanceId} onChange={(e) => { setAdvanceId(e.target.value); const a = advances.find((x) => x.id === e.target.value); if (a?.projectId && !projectId) pickProject(a.projectId); }}>
               <option value="">No — a normal expense claim</option>
               {advances.map((a) => <option key={a.id} value={a.id}>{a.claimNo} · {a.title} · {money(a.total)}</option>)}
               {claim?.advanceId && !advances.some((a) => a.id === claim.advanceId) && <option value={claim.advanceId}>{claim.advanceNo}</option>}
@@ -124,14 +131,14 @@ export function ClaimForm({ claim, onSaved, settleAdvance }: { claim?: Claim; on
               <input className="input" type="date" value={r.expenseDate} onChange={(e) => set(r.key, { expenseDate: e.target.value })} aria-label="Date" max={today()} />
               <input className="input" value={r.invoiceNo} onChange={(e) => set(r.key, { invoiceNo: e.target.value })} placeholder="Invoice no" aria-label="Invoice No" maxLength={60} />
               <CategorySelect cats={cats} value={r.categoryId} onChange={(v) => set(r.key, { categoryId: v })} />
-              <ProjectSelect projects={projects} value={r.projectId} onChange={(v) => set(r.key, { projectId: v })} />
+              <ProjectSelect projects={projects} value={r.projectId} onChange={(v) => set(r.key, { projectId: v })} current={claim?.items?.find((i) => i.projectId === r.projectId)?.projectName} />
               <input className="input desc" value={r.description} onChange={(e) => set(r.key, { description: e.target.value })} placeholder="What was it for?" aria-label="Description" maxLength={500} />
               <div className="cell" data-label="Qty"><input className="input num right" inputMode="decimal" value={r.qty} onChange={(e) => set(r.key, { qty: e.target.value.replace(/[^\d.]/g, '') })} placeholder="Qty" aria-label="Qty" /></div>
               <div className="cell" data-label={`Amount (${settings.currency})`}><input className="input num right" inputMode="decimal" value={r.amount} onChange={(e) => set(r.key, { amount: e.target.value.replace(/[^\d.]/g, '') })} placeholder="0" aria-label="Amount" /></div>
-              <button type="button" className="btn ghost icon danger rm" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [blank()]))} aria-label="Remove item"><Icon name="trash" /></button>
+              <button type="button" className="btn ghost icon danger rm" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [{ ...blank(), projectId }]))} aria-label="Remove item"><Icon name="trash" /></button>
             </div>
           ))}
-          <div><button type="button" className="btn sm" onClick={() => setRows((rs) => [...rs, { ...blank(), expenseDate: rs[rs.length - 1]?.expenseDate || today(), categoryId: rs[rs.length - 1]?.categoryId || '', projectId: rs[rs.length - 1]?.projectId || '' }])}><Icon name="plus" /> Add item</button></div>
+          <div><button type="button" className="btn sm" onClick={() => setRows((rs) => [...rs, { ...blank(), expenseDate: rs[rs.length - 1]?.expenseDate || today(), categoryId: rs[rs.length - 1]?.categoryId || '', projectId: rs[rs.length - 1]?.projectId || projectId }])}><Icon name="plus" /> Add item</button></div>
         </div>
       </div>
 

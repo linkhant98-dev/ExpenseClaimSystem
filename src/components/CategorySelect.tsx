@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/client';
 
 export interface Cat { id: string; name: string; group: string }
-export interface Proj { id: string; name: string; active?: boolean }
+export interface Proj { id: string; name: string; code?: string; client?: string; active?: boolean }
+export const projLabel = (p: Pick<Proj, 'name' | 'code'>) => (p.code ? `${p.code} Â· ${p.name}` : p.name);
 
 /** Expense categories and projects, loaded once per screen. */
 export function useLists() {
@@ -32,11 +33,13 @@ export function CategorySelect({ cats, value, onChange, placeholder = 'Categoryâ
   );
 }
 
-export function ProjectSelect({ projects, value, onChange }: { projects: Proj[]; value: string; onChange: (id: string) => void }) {
+/** Open projects; a project already picked stays listed (by `current` name) even if it has closed since. */
+export function ProjectSelect({ projects, value, onChange, current, empty = 'No project' }: { projects: Proj[]; value: string; onChange: (id: string) => void; current?: string; empty?: string }) {
   return (
     <select className="input" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Project">
-      <option value="">No project</option>
-      {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      <option value="">{empty}</option>
+      {projects.map((p) => <option key={p.id} value={p.id}>{projLabel(p)}</option>)}
+      {value && !projects.some((p) => p.id === value) && <option value={value}>{current || 'Current project'}</option>}
     </select>
   );
 }

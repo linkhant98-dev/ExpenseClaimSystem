@@ -49,7 +49,7 @@ export function ClaimList({ scope, title, subtitle, kind }: { scope: 'mine' | 'a
                   {claims.map((c) => (
                     <tr key={c.id} className="click" onClick={() => router.push(`/claims/${c.id}`)}>
                       <td className="num" style={{ fontWeight: 600 }}>{c.claimNo}</td>
-                      <td><div style={{ fontWeight: 550 }}>{c.kind === 'advance' && !adv && <span className="badge t-amber" style={{ marginRight: 6 }}>Advance</span>}{c.source === 'cashbook' && <span className="badge t-green" style={{ marginRight: 6 }}>Cash book</span>}{c.title}</div><div className="tiny muted">{c.advanceNo ? `Settles ${c.advanceNo} · ` : ''}{c.kind === 'advance' ? (c.neededBy ? `Needed by ${fmtDate(c.neededBy)}` : 'Cash advance') : `${c.itemCount} item(s)`}{c.attachmentCount ? ` · ${c.attachmentCount} file(s)` : ''}{c.status === 'submitted' && c.stages.length > 1 ? ` · level ${c.stage + 1} of ${c.stages.length}` : ''}</div></td>
+                      <td><div style={{ fontWeight: 550 }}>{c.kind === 'advance' && !adv && <span className="badge t-amber" style={{ marginRight: 6 }}>Advance</span>}{c.source === 'cashbook' && <span className="badge t-green" style={{ marginRight: 6 }}>Cash book</span>}{c.title}</div><div className="tiny muted">{c.projectName ? `${c.projectCode || c.projectName} · ` : ''}{c.advanceNo ? `Settles ${c.advanceNo} · ` : ''}{c.kind === 'advance' ? (c.neededBy ? `Needed by ${fmtDate(c.neededBy)}` : 'Cash advance') : `${c.itemCount} item(s)`}{c.attachmentCount ? ` · ${c.attachmentCount} file(s)` : ''}{c.status === 'submitted' && c.stages.length > 1 ? ` · level ${c.stage + 1} of ${c.stages.length}` : ''}</div></td>
                       {scope !== 'mine' && <td>{c.userName}<div className="tiny muted">{c.department}</div></td>}
                       <td className="small">{fmtDate(c.submittedAt || c.createdAt)}</td>
                       <td><StatusBadge status={c.status} kind={c.kind} /></td>
@@ -65,7 +65,7 @@ export function ClaimList({ scope, title, subtitle, kind }: { scope: 'mine' | 'a
                 <Link key={c.id} href={`/claims/${c.id}`} className="list-item">
                   <div className="grow">
                     <div className="ellipsis" style={{ fontWeight: 600 }}>{c.kind === 'advance' && !adv && <span className="badge t-amber" style={{ marginRight: 6 }}>Advance</span>}{c.source === 'cashbook' && <span className="badge t-green" style={{ marginRight: 6 }}>Cash book</span>}{c.title}</div>
-                    <div className="tiny muted ellipsis">{c.claimNo}{scope !== 'mine' ? ` · ${c.userName}` : ''} · {fmtDate(c.submittedAt || c.createdAt)}</div>
+                    <div className="tiny muted ellipsis">{c.claimNo}{c.projectName ? ` · ${c.projectCode || c.projectName}` : ''}{scope !== 'mine' ? ` · ${c.userName}` : ''} · {fmtDate(c.submittedAt || c.createdAt)}</div>
                   </div>
                   <div className="right"><div className="num" style={{ fontWeight: 650 }}>{money(c.total)}</div><StatusBadge status={c.status} kind={c.kind} /></div>
                 </Link>

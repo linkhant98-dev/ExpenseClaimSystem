@@ -100,7 +100,7 @@ export function byGroup(rows: { group: string; category: string; amount: number 
   }));
 }
 
-export interface ReportFilter { year: number; month?: number; from?: string; to?: string; basis: Basis; userId?: string; categoryId?: string }
+export interface ReportFilter { year: number; month?: number; from?: string; to?: string; basis: Basis; userId?: string; categoryId?: string; projectId?: string }
 
 /** The filter's first and last day (from/to if given, otherwise the month or the whole year). */
 export function periodOf(f: ReportFilter) {
@@ -118,6 +118,7 @@ export async function reportRows(user: PublicUser, f: ReportFilter) {
   const uid = can(user, 'report.view_all') ? f.userId : user.id;
   if (uid) where.push(`c.user_id = ${v(uid)}`);
   if (f.categoryId) where.push(`i.category_id = ${v(f.categoryId)}`);
+  if (f.projectId) where.push(`i.project_id = ${v(f.projectId)}`);
   return q<Row>(`SELECT i.id, i.expense_date, i.description, i.amount, COALESCE(cat.name, 'Uncategorised') AS category, COALESCE(NULLIF(cat.group_name, ''), cat.name, 'Uncategorised') AS cat_group, cat.yearly_budget, pr.name AS project, c.source,
                         c.id AS claim_id, c.claim_no, c.title, c.status, c.pay_method, c.pay_ref, c.paid_at, c.decided_at,
                         u.name AS employee, u.department, a.name AS approver, f.name AS fund, pm.name AS pay_name
@@ -173,6 +174,7 @@ export async function advanceRows(user: PublicUser, f: ReportFilter) {
   const where = [`c.kind = 'advance'`, `c.status <> 'draft'`, `COALESCE(c.submitted_at, c.created_at)::date BETWEEN $1 AND $2`];
   const uid = can(user, 'report.view_all') ? f.userId : user.id;
   if (uid) where.push(`c.user_id = $${p.push(uid)}`);
+  if (f.projectId) where.push(`c.project_id = $${p.push(f.projectId)}`);
   return q<Row>(`SELECT c.id, c.claim_no, c.title, c.status, c.total, u.name AS employee,
                         to_char(COALESCE(c.submitted_at, c.created_at), 'YYYY-MM-DD') AS req_day, to_char(c.paid_at, 'YYYY-MM-DD') AS paid_day,
                         s.id AS settle_id, s.claim_no AS settle_no, s.total AS settle_total, s.pay_amount AS settle_pay

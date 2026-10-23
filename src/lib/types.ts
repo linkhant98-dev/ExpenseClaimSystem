@@ -59,6 +59,16 @@ export interface Settings {
   settlePaper: 'Letter' | 'A4';
 }
 
+export type ProjectStatus = 'active' | 'on_hold' | 'closed';
+export interface Project {
+  id: string; code: string; name: string; client: string; managerId: string | null; managerName: string;
+  budget: number | null; startDate: string | null; endDate: string | null; status: ProjectStatus; description: string;
+  /** Open for new claims and advances (not closed). */
+  active: boolean;
+  /** Approved and paid expense lines, all time. */
+  spent: number; pending: number; advancesOut: number; used: number;
+}
+
 /** A signature place on the voucher and whose signature image goes there. */
 export type SignerWho = 'none' | 'claimant' | 'approver' | 'final' | 'cashier' | 'level1' | 'level2' | 'level3';
 export interface VoucherSigner { label: string; who: SignerWho }
@@ -69,6 +79,8 @@ export interface ClaimEvent { id: number; userName: string; action: string; note
 
 export interface Claim {
   id: string; claimNo: string; userId: string; userName: string; department: string; userPosition: string; title: string; notes: string;
+  /** The project the claim or advance is for (lines may carry their own). */
+  projectId: string | null; projectName: string; projectCode: string;
   kind: ClaimKind; source: 'claim' | 'cashbook'; advanceId: string | null; advanceNo: string; advanceTotal: number | null; payAmount: number | null; neededBy: string | null; settledAt: string | null;
   status: ClaimStatus; approverId: string | null; approverName: string; total: number;
   submittedAt: string | null; decidedAt: string | null; decidedByName: string; decisionNote: string;

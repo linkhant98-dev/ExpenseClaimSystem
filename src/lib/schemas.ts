@@ -17,12 +17,14 @@ export const ClaimSchema = z.object({
     amount: z.number().positive('must be more than 0').max(1e11),
   })).max(100).default([]),
   advanceId: id.nullable().default(null),
+  projectId: id.nullable().default(null),
 });
 
 export const AdvanceSchema = z.object({
   title: z.string().trim().min(1, 'required').max(200),
   notes: z.string().max(2000).default(''),
   approverId: id.nullable().default(null),
+  projectId: id.nullable().default(null),
   /** What the money is for, line by line; the advance is their total. */
   items: z.array(z.object({
     description: z.string().trim().min(1, 'required').max(500),
@@ -67,6 +69,18 @@ export const CashExpenseSchema = z.object({
   categoryId: id.nullable().default(null),
   projectId: id.nullable().default(null),
   amount: z.number().positive('must be more than 0').max(1e11),
+});
+
+export const ProjectSchema = z.object({
+  code: z.string().trim().max(20).regex(/^[A-Za-z0-9._/-]*$/, 'letters, numbers, - _ / . only').default(''),
+  name: z.string().trim().min(1, 'required').max(100),
+  client: z.string().trim().max(150).default(''),
+  managerId: id.nullable().default(null),
+  budget: z.number().min(0).max(1e13).nullable().default(null),
+  startDate: date.nullable().default(null),
+  endDate: date.nullable().default(null),
+  status: z.enum(['active', 'on_hold', 'closed']).default('active'),
+  description: z.string().trim().max(2000).default(''),
 });
 
 export const UserSchema = z.object({

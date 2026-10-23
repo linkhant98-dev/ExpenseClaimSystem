@@ -12,6 +12,7 @@ export const PERMISSIONS = [
   { key: 'petty.manage', group: 'Petty cash', label: 'Create funds, top up & adjust any fund' },
   { key: 'report.view_all', group: 'Reports', label: 'Company-wide dashboard & reports' },
   { key: 'category.manage', group: 'Administration', label: 'Manage expense categories & budgets' },
+  { key: 'project.manage', group: 'Administration', label: 'Manage projects (project master)', hint: 'Add projects, budgets and managers; see every project' },
   { key: 'user.manage', group: 'Administration', label: 'Manage people & reset passwords' },
   { key: 'role.manage', group: 'Administration', label: 'Manage roles & permissions' },
   { key: 'settings.manage', group: 'Administration', label: 'Company settings & alerts' },
@@ -27,7 +28,7 @@ export interface RoleDef { key: string; name: string; description: string; permi
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'admin', name: 'Admin', description: 'Everything, including people, roles and settings', system: true, permissions: ALL_PERMS },
   { key: 'finance', name: 'Finance', description: 'Final approval, payments, petty cash and company reports', system: true,
-    permissions: ['claim.create', 'advance.request', 'claim.view_all', 'claim.approve', 'claim.approve_final', 'claim.pay', 'petty.view', 'petty.manage', 'report.view_all', 'category.manage'] },
+    permissions: ['claim.create', 'advance.request', 'claim.view_all', 'claim.approve', 'claim.approve_final', 'claim.pay', 'petty.view', 'petty.manage', 'report.view_all', 'category.manage', 'project.manage'] },
   { key: 'approver', name: 'Approver', description: 'Submits claims and approves their team', system: true, permissions: ['claim.create', 'advance.request', 'claim.approve'] },
   { key: 'employee', name: 'Employee', description: 'Submits their own claims', system: true, permissions: ['claim.create', 'advance.request'] },
 ];

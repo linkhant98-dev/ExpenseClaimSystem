@@ -61,7 +61,7 @@ export default function ClaimPage() {
           <button className="btn ghost icon" onClick={() => router.back()} aria-label="Back"><Icon name="arrowLeft" /></button>
           <div style={{ minWidth: 0 }}>
             <div className="row wrap" style={{ gap: 8 }}>{c.kind === 'advance' && <span className="badge t-amber">Cash advance</span>}<h1 className="ellipsis">{c.title}</h1><StatusBadge status={c.status} kind={c.kind} /></div>
-            <div className="muted small">{c.claimNo} · {c.userName}{c.department ? ` · ${c.department}` : ''}</div>
+            <div className="muted small">{c.claimNo} · {c.userName}{c.department ? ` · ${c.department}` : ''}{c.projectId && <> · Project {can('project.manage') || can('report.view_all') ? <Link href={`/projects/${c.projectId}`}>{c.projectCode ? `${c.projectCode} ` : ''}{c.projectName}</Link> : <b>{c.projectCode ? `${c.projectCode} ` : ''}{c.projectName}</b>}</>}</div>
           </div>
         </div>
         <div className="row wrap" style={{ gap: 10 }}>

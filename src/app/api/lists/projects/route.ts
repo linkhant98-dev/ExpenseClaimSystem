@@ -1,7 +1,8 @@
-import { z } from 'zod';
-import { route, readJson } from '@/lib/http';
-import { listProjects, saveProject } from '@/lib/lists';
+import { route } from '@/lib/http';
+import { listProjects } from '@/lib/projects';
 
-export const ProjectBody = z.object({ name: z.string().trim().min(1).max(100), active: z.boolean().default(true) });
-export const GET = route(async ({ req }) => ({ projects: await listProjects(new URL(req.url).searchParams.get('all') === '1') }));
-export const POST = route(async ({ req }) => { await saveProject(await readJson(req, ProjectBody)); return { projects: await listProjects() }; }, { perm: ['settings.manage', 'category.manage', 'petty.manage'] });
+/** Projects to pick on a claim, advance or cash book line (?all=1 includes on-hold and closed ones). */
+export const GET = route(async ({ req }) => ({
+  projects: (await listProjects(new URL(req.url).searchParams.get('all') === '1'))
+    .map((p) => ({ id: p.id, code: p.code, name: p.name, client: p.client, status: p.status, active: p.active })),
+}));

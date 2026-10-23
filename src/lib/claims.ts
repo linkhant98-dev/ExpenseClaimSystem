@@ -8,6 +8,7 @@ import { fundBalance, lowBalanceAlert } from './petty';
 import { buildStages, stageColumns, stagePeople, type Stage } from './approvals';
 import { nextClaimNo, payMethod } from './lists';
 import type { Claim, ClaimItem, PublicUser } from './types';
+import { checkProject } from './projects';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -19,9 +20,9 @@ export const CLAIM_SELECT = `
          (SELECT COALESCE(array_agg(ca.user_id), '{}') FROM claim_approvals ca WHERE ca.claim_id = c.id) AS approved_by,
          (SELECT count(*) FROM claim_items i WHERE i.claim_id = c.id) AS item_count,
          (SELECT count(*) FROM attachments t WHERE t.claim_id = c.id) AS attachment_count,
-         adv.claim_no AS advance_no, adv.total AS advance_total
+         adv.claim_no AS advance_no, adv.total AS advance_total, prj.name AS project_name, prj.code AS project_code
     FROM claims c JOIN users u ON u.id = c.user_id
-    LEFT JOIN claims adv ON adv.id = c.advance_id
+    LEFT JOIN claims adv ON adv.id = c.advance_id LEFT JOIN projects prj ON prj.id = c.project_id
     LEFT JOIN users a ON a.id = c.approver_id LEFT JOIN users d ON d.id = c.decided_by
     LEFT JOIN users p ON p.id = c.paid_by LEFT JOIN users l1 ON l1.id = c.level1_by
     LEFT JOIN petty_funds f ON f.id = c.fund_id LEFT JOIN roles ar ON ar.key = c.approver_role
@@ -29,6 +30,7 @@ export const CLAIM_SELECT = `
 
 export function rowToClaim(r: Row): Claim {
   return {
+    projectId: r.project_id ?? null, projectName: r.project_name || '', projectCode: r.project_code || '',
     kind: r.kind || 'claim', source: r.source || 'claim', advanceId: r.advance_id, advanceNo: r.advance_no || '', advanceTotal: r.advance_total ?? null,
     payAmount: r.pay_amount ?? null, neededBy: r.needed_by ?? null, settledAt: iso(r.settled_at),
     id: r.id, claimNo: r.claim_no, userId: r.user_id, userName: r.user_name, department: r.department || '', userPosition: r.user_position || '', title: r.title, notes: r.notes,
@@ -139,8 +141,8 @@ export async function listClaims(user: PublicUser, f: ListFilter) {
 }
 
 /* ---------- writing ---------- */
-export interface ClaimIn { title: string; notes: string; approverId: string | null; items: ClaimItem[]; advanceId?: string | null }
-export interface AdvanceIn { title: string; notes: string; approverId: string | null; items: { description: string; qty: number; amount: number }[]; amount?: number; neededBy: string | null }
+export interface ClaimIn { title: string; notes: string; approverId: string | null; items: ClaimItem[]; advanceId?: string | null; projectId?: string | null }
+export interface AdvanceIn { title: string; notes: string; approverId: string | null; projectId?: string | null; items: { description: string; qty: number; amount: number }[]; amount?: number; neededBy: string | null }
 /** An advance's lines (or one line with the purpose, for a single-amount request). */
 const advanceItems = (b: AdvanceIn): ClaimItem[] => {
   const day = b.neededBy || new Date().toISOString().slice(0, 10);
@@ -153,11 +155,12 @@ async function addEvent(db: Db, claimId: string, user: PublicUser | null, action
   await q('INSERT INTO claim_events (claim_id, user_id, user_name, action, note) VALUES ($1,$2,$3,$4,$5)', [claimId, user?.id ?? null, user?.name ?? 'System', action, note], db);
 }
 
-async function writeItems(db: Db, claimId: string, items: ClaimItem[]) {
+/** Replaces a claim's lines. A line with no project of its own takes the claim's project. */
+async function writeItems(db: Db, claimId: string, items: ClaimItem[], projectId: string | null = null) {
   await q('DELETE FROM claim_items WHERE claim_id = $1', [claimId], db);
   for (const [i, it] of items.entries()) {
     await q('INSERT INTO claim_items (claim_id, expense_date, category_id, project_id, description, amount, sort, invoice_no, qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-      [claimId, it.expenseDate, it.categoryId || null, it.projectId || null, it.description.trim(), Math.round(it.amount * 100) / 100, i, (it.invoiceNo ?? '').trim(), it.qty ?? 1], db);
+      [claimId, it.expenseDate, it.categoryId || null, it.projectId || projectId, it.description.trim(), Math.round(it.amount * 100) / 100, i, (it.invoiceNo ?? '').trim(), it.qty ?? 1], db);
   }
   await q('UPDATE claims SET total = COALESCE((SELECT sum(amount) FROM claim_items WHERE claim_id = $1), 0), updated_at = now() WHERE id = $1', [claimId], db);
 }
@@ -185,9 +188,10 @@ export async function createAdvance(user: PublicUser, b: AdvanceIn) {
   return tx(async (db) => {
     await checkApprover(db, user, b.approverId);
     await db.query('SELECT pg_advisory_xact_lock(825002)');
-    const r = await one<Row>(`INSERT INTO claims (kind, claim_no, user_id, title, notes, approver_id, needed_by) VALUES ('advance', $1, $2, $3, $4, $5, $6) RETURNING id`,
-      [await nextClaimNo(db, new Date(), 'advance'), user.id, b.title.trim(), b.notes.trim(), b.approverId, b.neededBy], db);
-    await writeItems(db, r!.id, advanceItems(b));
+    const projectId = await checkProject(db, b.projectId);
+    const r = await one<Row>(`INSERT INTO claims (kind, claim_no, user_id, title, notes, approver_id, needed_by, project_id) VALUES ('advance', $1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [await nextClaimNo(db, new Date(), 'advance'), user.id, b.title.trim(), b.notes.trim(), b.approverId, b.neededBy, projectId], db);
+    await writeItems(db, r!.id, advanceItems(b), projectId);
     await addEvent(db, r!.id, user, 'Cash advance requested');
     return r!.id as string;
   });
@@ -198,8 +202,9 @@ export async function updateAdvance(user: PublicUser, id: string, b: AdvanceIn) 
     const c = await getClaim(id, db);
     if (c.kind !== 'advance' || !canEdit(user, c)) throw new HttpError(409, 'locked', 'This advance can no longer be changed.');
     await checkApprover(db, user, b.approverId);
-    await q('UPDATE claims SET title = $2, notes = $3, approver_id = $4, needed_by = $5, updated_at = now() WHERE id = $1', [id, b.title.trim(), b.notes.trim(), b.approverId, b.neededBy], db);
-    await writeItems(db, id, advanceItems(b));
+    const projectId = await checkProject(db, b.projectId, c.projectId);
+    await q('UPDATE claims SET title = $2, notes = $3, approver_id = $4, needed_by = $5, project_id = $6, updated_at = now() WHERE id = $1', [id, b.title.trim(), b.notes.trim(), b.approverId, b.neededBy, projectId], db);
+    await writeItems(db, id, advanceItems(b), projectId);
   });
 }
 
@@ -210,9 +215,10 @@ export async function createClaim(user: PublicUser, b: ClaimIn) {
     const advanceId = await checkAdvance(db, user, b.advanceId);
     // Several people may submit at once; claim numbers are taken one at a time.
     await db.query('SELECT pg_advisory_xact_lock(825002)');
-    const r = await one<Row>(`INSERT INTO claims (claim_no, user_id, title, notes, approver_id, advance_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [await nextClaimNo(db), user.id, b.title.trim(), b.notes.trim(), b.approverId, advanceId], db);
-    await writeItems(db, r!.id, b.items);
+    const projectId = await checkProject(db, b.projectId);
+    const r = await one<Row>(`INSERT INTO claims (claim_no, user_id, title, notes, approver_id, advance_id, project_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [await nextClaimNo(db), user.id, b.title.trim(), b.notes.trim(), b.approverId, advanceId, projectId], db);
+    await writeItems(db, r!.id, b.items, projectId);
     await addEvent(db, r!.id, user, 'Created');
     return r!.id as string;
   });
@@ -224,8 +230,9 @@ export async function updateClaim(user: PublicUser, id: string, b: ClaimIn) {
     if (c.kind !== 'claim' || !canEdit(user, c)) throw new HttpError(409, 'locked', 'This claim can no longer be changed.');
     await checkApprover(db, user, b.approverId);
     const advanceId = await checkAdvance(db, user, b.advanceId, id);
-    await q('UPDATE claims SET title = $2, notes = $3, approver_id = $4, advance_id = $5, updated_at = now() WHERE id = $1', [id, b.title.trim(), b.notes.trim(), b.approverId, advanceId], db);
-    await writeItems(db, id, b.items);
+    const projectId = await checkProject(db, b.projectId, c.projectId);
+    await q('UPDATE claims SET title = $2, notes = $3, approver_id = $4, advance_id = $5, project_id = $6, updated_at = now() WHERE id = $1', [id, b.title.trim(), b.notes.trim(), b.approverId, advanceId, projectId], db);
+    await writeItems(db, id, b.items, projectId);
   });
 }
 

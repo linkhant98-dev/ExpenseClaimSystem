@@ -283,3 +283,23 @@ CREATE TABLE IF NOT EXISTS notify_log (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS position text NOT NULL DEFAULT '';
 ALTER TABLE claim_items ADD COLUMN IF NOT EXISTS invoice_no text NOT NULL DEFAULT '';
 ALTER TABLE claim_items ADD COLUMN IF NOT EXISTS qty numeric(12,2) NOT NULL DEFAULT 1;
+
+-- Project master: code, client, manager, budget, dates and status. Claims and cash advances link to a project
+-- (claims.project_id); each expense line carries its project too (claim_items.project_id), defaulting to the claim's.
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS code text NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS client text NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS manager_id uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS budget numeric(14,2);
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS start_date date;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS end_date date;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'projects_status_check') THEN
+    ALTER TABLE projects ADD CONSTRAINT projects_status_check CHECK (status IN ('active','on_hold','closed'));
+  END IF;
+END $$;
+UPDATE projects SET status = 'closed' WHERE NOT active AND status = 'active';
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS project_id uuid REFERENCES projects(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS claims_project ON claims(project_id);
+CREATE INDEX IF NOT EXISTS claim_items_project ON claim_items(project_id);

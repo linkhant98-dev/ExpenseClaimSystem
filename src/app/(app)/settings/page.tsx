@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Icon, Loading, Modal, initials, useApp, useLoad } from '@/components/ui';
 import { api, fmtDateTime } from '@/lib/client';
@@ -381,36 +382,10 @@ function Categories() {
         </table></div>
         <div className="card-pad tiny muted">Reports and the cash book total by group, with a % mark for each, and break groups down by category.</div>
       </div>
-      <Projects />
-    </div>
-  );
-}
-
-/** Projects (e.g. MPT Project): picked on an expense line; each gets its own list in the cash book and reports. */
-function Projects() {
-  const { toast } = useApp();
-  const { data, setData } = useLoad(() => api<{ projects: { id: string; name: string; active: boolean; used: number }[] }>('lists/projects?all=1'), []);
-  const [name, setName] = useState('');
-  if (!data) return <Loading />;
-  const add = async () => { try { setData(await api('lists/projects', { body: { name, active: true } })); setName(''); } catch (e) { toast((e as Error).message); } };
-  const upd = async (p: { id: string; name: string; active: boolean }) => { try { setData(await api(`lists/projects/${p.id}`, { method: 'PUT', body: { name: p.name, active: p.active } })); toast('Saved'); } catch (e) { toast((e as Error).message); } };
-  return (
-    <div className="card">
-      <div className="card-head"><h2>Projects</h2></div>
-      <div className="card-pad row"><input className="input grow" placeholder="New project, e.g. MPT Project" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && add()} /><button className="btn primary" onClick={add} disabled={!name.trim()}><Icon name="plus" /> Add</button></div>
-      <table className="table">
-        <thead><tr><th>Name</th><th className="right">Expense lines</th><th>Active</th></tr></thead>
-        <tbody>
-          {data.projects.length === 0 && <tr><td colSpan={3} className="muted small">No projects yet.</td></tr>}
-          {data.projects.map((p) => (
-            <tr key={p.id}>
-              <td><input className="input" defaultValue={p.name} onBlur={(e) => e.target.value.trim() && e.target.value !== p.name && upd({ ...p, name: e.target.value.trim() })} /></td>
-              <td className="right num">{p.used}</td>
-              <td><input type="checkbox" checked={p.active} onChange={(e) => upd({ ...p, active: e.target.checked })} style={{ width: 18, height: 18 }} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="card card-pad row between wrap">
+        <div><h2>Projects</h2><div className="small muted">Codes, clients, managers, budgets and dates are kept in the project master.</div></div>
+        <Link href="/projects" className="btn">Open Projects</Link>
+      </div>
     </div>
   );
 }

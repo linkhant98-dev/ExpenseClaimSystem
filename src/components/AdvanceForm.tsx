@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Icon, useApp } from './ui';
 import { api, today } from '@/lib/client';
+import { ProjectSelect, useLists } from './CategorySelect';
 import type { Claim } from '@/lib/types';
 
 interface Line { key: string; description: string; qty: string; amount: string }
@@ -22,6 +23,8 @@ export function AdvanceForm({ claim, onSaved }: { claim?: Claim; onSaved?: () =>
   const [neededBy, setNeededBy] = useState(claim?.neededBy ?? today());
   const [notes, setNotes] = useState(claim?.notes ?? '');
   const [approverId, setApproverId] = useState<string>(claim ? claim.approverId ?? '' : user.approverId ?? '');
+  const [projectId, setProjectId] = useState<string>(claim?.projectId ?? '');
+  const { projects } = useLists();
   const [approvers, setApprovers] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
@@ -37,7 +40,7 @@ export function AdvanceForm({ claim, onSaved }: { claim?: Claim; onSaved?: () =>
     if (items.some((i) => !(i.amount > 0))) return setErr('Every item needs an amount more than 0.');
     setBusy(submit ? 'submit' : 'save');
     try {
-      const body = { title, notes, approverId: approverId || null, items, neededBy: neededBy || null };
+      const body = { title, notes, approverId: approverId || null, projectId: projectId || null, items, neededBy: neededBy || null };
       const id = claim ? claim.id : (await api<{ id: string }>('advances', { body })).id;
       if (claim) await api(`advances/${id}`, { method: 'PUT', body });
       if (submit) await api(`claims/${id}/action`, { body: { action: 'submit' } });
@@ -60,7 +63,8 @@ export function AdvanceForm({ claim, onSaved }: { claim?: Claim; onSaved?: () =>
             {approvers.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
-        <label className="field full">Notes (optional)<input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything the approver should know" maxLength={2000} /></label>
+        <label className="field">Project (optional)<ProjectSelect projects={projects} value={projectId} onChange={setProjectId} current={claim?.projectName} /></label>
+        <label className="field">Notes (optional)<input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything the approver should know" maxLength={2000} /></label>
       </div>
 
       <div className="card">

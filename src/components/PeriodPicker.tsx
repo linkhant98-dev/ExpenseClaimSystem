@@ -3,16 +3,18 @@ import { useEffect, useState } from 'react';
 import { fmtDate, MONTHS } from '@/lib/client';
 import { periodRange, PERIODS, type PeriodKey } from '@/lib/receipts';
 
-export interface Period { key: PeriodKey; from: string; to: string }
+export interface Period { key: PeriodKey | 'all'; from: string; to: string }
+export const ALL_TIME: Period = { key: 'all', from: '2000-01-01', to: '2999-12-31' };
 export const initialPeriod = (key: Exclude<PeriodKey, 'custom'> = 'this_year'): Period => ({ key, ...periodRange(key) });
 
 /** Period chips (This month … Last year, Custom dates) used by the Dashboard and Reports. */
-export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
+export function PeriodPicker({ value, onChange, allTime }: { value: Period; onChange: (p: Period) => void; allTime?: boolean }) {
   const [custom, setCustom] = useState({ from: value.from, to: value.to });
   useEffect(() => { if (value.key === 'custom') setCustom({ from: value.from, to: value.to }); }, [value]);
   return (
     <div className="stack-sm">
       <div className="chips" role="radiogroup" aria-label="Period">
+        {allTime && <button type="button" role="radio" aria-checked={value.key === 'all'} className={`chip${value.key === 'all' ? ' on' : ''}`} onClick={() => onChange(ALL_TIME)}>All time</button>}
         {PERIODS.map(([k, l]) => (
           <button key={k} type="button" role="radio" aria-checked={value.key === k} className={`chip${value.key === k ? ' on' : ''}`}
             onClick={() => onChange(k === 'custom' ? { key: 'custom', ...custom } : { key: k, ...periodRange(k) })}>{l}</button>
@@ -26,7 +28,7 @@ export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p:
           <input className="input" type="date" value={custom.to} min={custom.from} style={{ width: 170 }} aria-label="To"
             onChange={(e) => { const c = { ...custom, to: e.target.value }; setCustom(c); if (c.from && c.to) onChange({ key: 'custom', ...c }); }} />
         </div>
-      ) : <div className="small muted">{fmtDate(value.from)} – {fmtDate(value.to)}</div>}
+      ) : <div className="small muted">{value.key === 'all' ? 'Everything since the project started' : `${fmtDate(value.from)} – ${fmtDate(value.to)}`}</div>}
     </div>
   );
 }

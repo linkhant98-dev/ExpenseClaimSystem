@@ -1,14 +1,16 @@
 'use client';
 import Link from 'next/link';
 import { Icon, useApp } from '@/components/ui';
-import { canApproveAny, canSettings } from '@/components/Shell';
+import { canApproveAny, canProjects, canSettings, useNavFlags } from '@/components/Shell';
 
 export default function More() {
   const { user, can } = useApp();
+  const flags = useNavFlags();
   const items = [
     ...(can('claim.view_all') ? [{ href: '/claims/all', label: 'All claims', icon: 'file', sub: "Everyone's claims" }] : []),
     ...(can('advance.request') || can('claim.view_all') || can('claim.pay') ? [{ href: '/advances', label: 'Cash advances', icon: 'wallet', sub: 'Request money up front, settle with a claim' }] : []),
     { href: '/petty-cash', label: 'Petty cash', icon: 'wallet', sub: 'Funds, top-ups and ledger' },
+    ...(canProjects(user, flags) ? [{ href: '/projects', label: 'Projects', icon: 'folder', sub: 'Budgets, spending and advances per project' }] : []),
     { href: '/reports', label: 'Reports', icon: 'chart', sub: 'Totals per month and year, Excel and receipts' },
     ...(canApproveAny(user) ? [{ href: '/approvals', label: 'Approvals', icon: 'inbox', sub: 'Claims waiting for you' }] : []),
     ...(user.role === 'admin' ? [{ href: '/demo', label: 'Demo data', icon: 'file', sub: 'Load, reset or remove sample data' }] : []),

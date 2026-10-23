@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { AppProvider, Icon, initials, useApp } from './ui';
 import { api } from '@/lib/client';
 import { logoUrl } from '@/lib/theme';
@@ -11,11 +11,15 @@ import { ThemeToggle } from './ThemeToggle';
 import type { PublicUser, Settings } from '@/lib/types';
 import type { Perm } from '@/lib/perms';
 
-export interface NavFlags { custodian: boolean }
+export interface NavFlags { custodian: boolean; projectManager: boolean }
+const FlagsCtx = createContext<NavFlags>({ custodian: false, projectManager: false });
+/** What the menu knows about you beyond permissions (keeps a fund, manages a project). */
+export const useNavFlags = () => useContext(FlagsCtx);
 
 const has = (u: PublicUser, ...p: Perm[]) => p.some((x) => u.permissions.includes(x));
 export const canApproveAny = (u: PublicUser) => has(u, 'claim.approve', 'claim.approve_final', 'claim.approve_any');
 export const canSettings = (u: PublicUser) => has(u, 'settings.manage', 'user.manage', 'role.manage', 'category.manage');
+export const canProjects = (u: PublicUser, flags: NavFlags) => flags.projectManager || has(u, 'project.manage', 'report.view_all');
 export const canPetty = (u: PublicUser, flags: NavFlags) => flags.custodian || has(u, 'petty.view', 'petty.manage', 'claim.pay');
 
 export function navItems(user: PublicUser, flags: NavFlags) {
@@ -27,6 +31,7 @@ export function navItems(user: PublicUser, flags: NavFlags) {
     ...(has(user, 'claim.view_all', 'claim.approve_any') ? [{ href: '/claims/all', label: 'All claims', icon: 'file' }]
       : has(user, 'claim.pay') ? [{ href: '/claims/all?status=approved', label: 'To pay', icon: 'file' }] : []),
     ...(canPetty(user, flags) ? [{ href: '/petty-cash', label: 'Petty cash', icon: 'wallet' }] : []),
+    ...(canProjects(user, flags) ? [{ href: '/projects', label: 'Projects', icon: 'folder' }] : []),
     { href: '/reports', label: 'Reports', icon: 'chart' },
     ...(user.role === 'admin' ? [{ href: '/demo', label: 'Demo data', icon: 'file' }] : []),
     ...(canSettings(user) ? [{ href: '/settings', label: 'Settings', icon: 'gear' }] : []),
@@ -109,5 +114,5 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
 }
 
 export function Shell({ user, settings, flags, children }: { user: PublicUser; settings: Settings; flags: NavFlags; children: ReactNode }) {
-  return <AppProvider user={user} settings={settings}><Frame flags={flags}>{children}</Frame><NativeBridge /></AppProvider>;
+  return <AppProvider user={user} settings={settings}><FlagsCtx.Provider value={flags}><Frame flags={flags}>{children}</Frame></FlagsCtx.Provider><NativeBridge /></AppProvider>;
 }

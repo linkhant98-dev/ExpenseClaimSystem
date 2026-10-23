@@ -6,10 +6,10 @@ import { api, fmtDate, fmtShort, downloadUrl } from '@/lib/client';
 import { DemoBar } from '@/components/DemoBar';
 import { PeriodPicker, initialPeriod, monthLabels, monthPeriod, type Period } from '@/components/PeriodPicker';
 import { downloadReceiptsZip } from '@/lib/receipts';
+import { GroupTable, type GroupTotal } from '@/components/GroupTable';
 import type { ClaimStatus, PublicUser } from '@/lib/types';
 
 interface G { name: string; total: number; count: number; budget?: number | null }
-export interface GroupTotal { name: string; total: number; count: number; pct: number; categories: { name: string; total: number }[] }
 interface Report {
   total: number; claims: number; byMonth: { month: string; total: number; count: number }[];
   advances: { id: string; advanceNo: string; title: string; employee: string; status: ClaimStatus; amount: number; requested: string; disbursed: string | null; settledBy: string; settleClaimId: string | null; expenses: number | null; difference: number | null }[];
@@ -25,13 +25,16 @@ export default function Reports() {
   const [basis, setBasis] = useState('spent');
   const [userId, setUserId] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [projects, setProjects] = useState<{ id: string; name: string; code: string }[]>([]);
   const [users, setUsers] = useState<PublicUser[]>([]);
   const [cats, setCats] = useState<{ id: string; name: string }[]>([]);
   const [zip, setZip] = useState('');
-  const qs = `from=${period.from}&to=${period.to}&basis=${basis}&userId=${userId}&categoryId=${categoryId}`;
+  const qs = `from=${period.from}&to=${period.to}&basis=${basis}&userId=${userId}&categoryId=${categoryId}&projectId=${projectId}`;
   const { data, error } = useLoad(() => api<Report>(`reports?${qs}`), [qs]);
 
   useEffect(() => {
+    api<{ projects: { id: string; name: string; code: string }[] }>('lists/projects?all=1').then((r) => setProjects(r.projects)).catch(() => {});
     api<{ categories: { id: string; name: string }[] }>('categories?all=1').then((r) => setCats(r.categories)).catch(() => {});
     if (mgr) api<{ users: PublicUser[] }>('users').then((r) => setUsers(r.users)).catch(() => {});
   }, [mgr]);
@@ -68,6 +71,7 @@ export default function Reports() {
           </select></label>
           {mgr && <label className="field">Employee<select className="input" value={userId} onChange={(e) => setUserId(e.target.value)}><option value="">Everyone</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>}
           <label className="field">Category<select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">All categories</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          {projects.length > 0 && <label className="field">Project<select className="input" value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">All projects</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.code ? `${p.code} · ${p.name}` : p.name}</option>)}</select></label>}
         </div>
         <div className="tiny muted">Tip: tap a bar to see that month. Cash advances are listed separately below and are not counted as spending.</div>
       </div>
@@ -153,34 +157,6 @@ export default function Reports() {
             )}
           </div>
         </>
-      )}
-    </div>
-  );
-}
-
-/** "Categories of expense": each group's total and % mark, opened to show its categories. */
-function GroupTable({ groups, money, title = 'Categories of expense' }: { groups: GroupTotal[]; money: (n: number) => string; title?: string }) {
-  const [open, setOpen] = useState<string>('');
-  const total = groups.reduce((t, g) => t + g.total, 0);
-  return (
-    <div className="card">
-      <div className="card-head"><h2>{title}</h2><span className="num" style={{ fontWeight: 700 }}>{money(total)}</span></div>
-      {groups.length === 0 ? <div className="card-pad muted small">Nothing yet.</div> : (
-        <table className="table">
-          <thead><tr><th>Catagories</th><th className="right">Expense</th><th className="right">% Mark</th></tr></thead>
-          <tbody>{groups.map((g) => {
-            const many = g.categories.length > 1 || g.categories[0]?.name !== g.name;
-            return [
-              <tr key={g.name} className={many ? 'click' : ''} onClick={() => many && setOpen(open === g.name ? '' : g.name)}>
-                <td><span style={{ fontWeight: 600 }}>{g.name}</span>{many && <span className="tiny muted"> {open === g.name ? '▾' : '▸'} {g.categories.length}</span>}
-                  <div className="meter" style={{ marginTop: 4 }}><div style={{ width: `${g.pct * 100}%` }} /></div></td>
-                <td className="right num">{money(g.total)}</td><td className="right num">{(g.pct * 100).toFixed(1)}%</td>
-              </tr>,
-              ...(open === g.name ? g.categories.map((c) => <tr key={`${g.name}/${c.name}`}><td className="small muted" style={{ paddingLeft: 28 }}>{c.name}</td><td className="right num small">{money(c.total)}</td><td className="right num tiny muted">{g.total ? ((c.total / g.total) * 100).toFixed(0) : 0}%</td></tr>) : []),
-            ];
-          })}</tbody>
-          <tfoot><tr><td style={{ fontWeight: 700 }}>Total</td><td className="right num" style={{ fontWeight: 700 }}>{money(total)}</td><td className="right num" style={{ fontWeight: 700 }}>100%</td></tr></tfoot>
-        </table>
       )}
     </div>
   );

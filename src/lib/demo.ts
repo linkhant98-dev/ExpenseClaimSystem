@@ -472,8 +472,17 @@ async function loadDemo(db: PoolClient) {
   /* The Cash Book: small office expenses the custodian pays straight from the cash (like the company's Sept 2026 Cashbook),
      some for a project, over the last four months, with cash income whenever the cash runs low. */
   const projectId: Record<string, string> = {};
-  for (const name of ['MPT Project', 'Solar EPC – Bago']) {
-    await q(`INSERT INTO projects (name, demo) VALUES ($1, true) ON CONFLICT (name) DO NOTHING`, [name], db);
+  const dayOff = (n: number) => iso(new Date(todayD.getTime() + n * DAY));
+  const PROJ: [string, string, string, string, number | null, number, number | null, string, string][] = [
+    // name, code, client, manager, budget, start (days from today), end, status, description
+    ['MPT Project', 'MPT-2026', 'Myanma Posts and Telecommunications', 'kyaw', 6000000, -150, 60, 'active', 'Network site surveys and installation support for MPT in Yangon.'],
+    ['Solar EPC – Bago', 'SEPC-BGO', 'Bago Industrial Zone', 'hla', 12000000, -120, 120, 'active', 'Engineering, procurement and construction of a 500 kW rooftop solar plant.'],
+    ['Head Office Renovation', 'HO-RENO', 'Internal', 'thandar', 3500000, -60, 30, 'on_hold', 'Meeting room, cabling and furniture for the new floor.'],
+    ['Yangon Trade Fair 2025', 'TF-2025', 'Internal', 'may', 2500000, -400, -330, 'closed', 'Stand, travel and catering for the 2025 trade fair.'],
+  ];
+  for (const [name, code, client, mgr, budget, start, end, status, desc] of PROJ) {
+    await q(`INSERT INTO projects (name, code, client, manager_id, budget, start_date, end_date, status, description, active, demo) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true)
+             ON CONFLICT (name) DO NOTHING`, [name, code, client, ids[mgr], budget, dayOff(start), end === null ? null : dayOff(end), status, desc, status !== 'closed'], db);
     projectId[name] = (await one<Row>('SELECT id FROM projects WHERE name = $1', [name], db))!.id;
   }
   const CB: [string, string, number, number, string?][] = [
@@ -509,6 +518,17 @@ async function loadDemo(db: PoolClient) {
       made2++;
     }
   }
+  // Link a share of recent Sales and Operations claims, and some advances, to the projects (their lines follow).
+  await q(`UPDATE claims c SET project_id = $1 FROM users u WHERE u.id = c.user_id AND u.demo AND u.department = 'Sales' AND c.kind = 'claim' AND c.source = 'claim'
+             AND c.created_at > now() - interval '140 days' AND abs(hashtext(c.id::text)) % 3 = 0`, [projectId['MPT Project']], db);
+  await q(`UPDATE claims c SET project_id = $1 FROM users u WHERE u.id = c.user_id AND u.demo AND u.department = 'Operations' AND c.kind = 'claim' AND c.source = 'claim'
+             AND c.created_at > now() - interval '110 days' AND abs(hashtext(c.id::text)) % 2 = 0`, [projectId['Solar EPC – Bago']], db);
+  await q(`UPDATE claims c SET project_id = $1 FROM users u WHERE u.id = c.user_id AND u.demo AND u.department = 'Marketing' AND c.kind = 'claim' AND c.source = 'claim'
+             AND c.created_at BETWEEN now() - interval '400 days' AND now() - interval '320 days'`, [projectId['Yangon Trade Fair 2025']], db);
+  const ADV_PROJECT: [string, string][] = [['generator spare parts', 'Solar EPC – Bago'], ['Bago delivery run', 'Solar EPC – Bago'], ['network cabling', 'Head Office Renovation'], ['Mawlamyine market survey', 'MPT Project']];
+  for (const [t, name] of ADV_PROJECT) await q(`UPDATE claims SET project_id = $2 WHERE kind = 'advance' AND title LIKE $1 AND user_id IN (SELECT id FROM users WHERE demo)`, [`%${t}%`, projectId[name]], db);
+  await q(`UPDATE claims s SET project_id = a.project_id FROM claims a WHERE s.advance_id = a.id AND a.project_id IS NOT NULL AND s.project_id IS NULL`, [], db);
+  await q(`UPDATE claim_items i SET project_id = c.project_id FROM claims c WHERE c.id = i.claim_id AND c.project_id IS NOT NULL AND i.project_id IS NULL`, [], db);
   return { people: PEOPLE.length, claims: made + made2 };
 }
 

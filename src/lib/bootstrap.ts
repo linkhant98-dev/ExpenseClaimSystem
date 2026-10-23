@@ -54,6 +54,11 @@ async function init() {
       await db.query(`UPDATE roles SET permissions = array_append(permissions, 'advance.request') WHERE 'claim.create' = ANY(permissions) AND NOT 'advance.request' = ANY(permissions)`);
       await saveSettings({ permsVersion: 2 }, db);
     }
+    if ((s.permsVersion ?? 1) < 3) {
+      // Project master: whoever manages categories (finance) also manages projects.
+      await db.query(`UPDATE roles SET permissions = array_append(permissions, 'project.manage') WHERE 'category.manage' = ANY(permissions) AND NOT 'project.manage' = ANY(permissions)`);
+      await saveSettings({ permsVersion: 3 }, db);
+    }
     const { rows: [u] } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM users');
     if (u.n === 0) {
       const username = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
