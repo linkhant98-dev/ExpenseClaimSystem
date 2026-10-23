@@ -82,7 +82,7 @@ export default function Reports() {
           <div className="grid kpis">
             <Kpi label="Total spent" value={money(data.total)} sub={label} />
             <Kpi label="Claims" value={data.claims} sub={`${data.rows.length} item(s)`} />
-            <Kpi label="Average per month" value={money(data.total / months)} sub={`${months} month(s)`} />
+            <Kpi label="Average per month" value={money(Math.round(data.total / months))} sub={`${months} month(s)`} />
             <Kpi label="Top category" value={data.byGroup[0]?.name ?? '—'} sub={data.byGroup[0] ? `${money(data.byGroup[0].total)} · ${(data.byGroup[0].pct * 100).toFixed(1)}%` : ''} />
           </div>
 

@@ -5,7 +5,8 @@ type Mode = 'light' | 'dark' | 'system';
 const KEY = 'ec-theme';
 
 /** Runs before the page is drawn (in <head>), so a saved Dark choice never flashes white. */
-export const THEME_SCRIPT = `try{var t=localStorage.getItem('${KEY}');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}`;
+/** Runs before the page draws: the chosen theme, and whether the side menu is hidden (see Shell). */
+export const THEME_SCRIPT = `try{var t=localStorage.getItem('${KEY}');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;if(localStorage.getItem('ec.nav')==='hidden')document.documentElement.dataset.nav='hidden'}catch(e){}`;
 
 const ICON: Record<Mode, React.ReactNode> = {
   light: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,

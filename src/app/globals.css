@@ -76,8 +76,14 @@ h3 { font-size: 14px; font-weight: 650; }
 .shell { display: flex; min-height: 100vh; min-height: 100dvh; }
 .sidebar {
   width: 240px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
-  position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 18px 12px;
+  position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; padding: 18px 12px;
 }
+/* Hide / show the side menu (desktop). */
+.nav-hide { position: absolute; top: 14px; right: 8px; color: var(--muted); }
+.btn.nav-show { display: none; position: fixed; top: 14px; left: 14px; z-index: 40; background: var(--surface); box-shadow: var(--shadow); }
+html[data-nav="hidden"] .sidebar { display: none; }
+html[data-nav="hidden"] .btn.nav-show { display: inline-flex; }
+html[data-nav="hidden"] .main .page { padding-left: 72px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; font-weight: 700; }
 .brand-mark { width: 32px; height: 32px; border-radius: 9px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-size: 15px; font-weight: 800; }
 .brand small { display: block; font-weight: 500; color: var(--muted); font-size: 12px; }
@@ -97,7 +103,8 @@ h3 { font-size: 14px; font-weight: 650; }
 .tabbar { display: none; }
 
 @media (max-width: 860px) {
-  .sidebar { display: none; }
+  .sidebar, .nav-show { display: none !important; }
+  html[data-nav="hidden"] .main .page { padding-left: 16px; }
   .topbar {
     display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 20;
     background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -131,7 +138,8 @@ h3 { font-size: 14px; font-weight: 650; }
 @media (max-width: 1180px) { .two { grid-template-columns: minmax(0, 1fr); } }
 /* Grid children may always shrink, so wide content (charts, tables) never pushes the page sideways on phones. */
 .grid > * { min-width: 0; }
-html, body { overflow-x: hidden; }
+/* clip (not hidden): hidden would make <body> a scroll box and stop the side menu staying in place. */
+html, body { overflow-x: clip; }
 @media (max-width: 640px) { .bar-val { font-size: 9px; } .bars { gap: 3px; } .legend { gap: 10px; } }
 @media (max-width: 640px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .halves { grid-template-columns: 1fr; } .kpis { gap: 10px; } }
@@ -197,6 +205,8 @@ textarea.input { height: auto; min-height: 80px; padding: 10px 12px; resize: ver
 /* ---------- lists & tables ---------- */
 .table-wrap { overflow-x: auto; }
 table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
+/* Amounts stay on one line ("MMK 1,234" never splits). */
+.table td.num, .table td .num { white-space: nowrap; }
 .table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 650; padding: 10px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--surface-2); }
 .table td { padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .table tr:last-child td { border-bottom: 0; }

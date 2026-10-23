@@ -16,6 +16,12 @@ const FlagsCtx = createContext<NavFlags>({ custodian: false, projectManager: fal
 /** What the menu knows about you beyond permissions (keeps a fund, manages a project). */
 export const useNavFlags = () => useContext(FlagsCtx);
 
+/** Hide or show the desktop side menu; remembered on this device. */
+function setNavHidden(hidden: boolean) {
+  if (hidden) document.documentElement.dataset.nav = 'hidden'; else delete document.documentElement.dataset.nav;
+  try { if (hidden) localStorage.setItem('ec.nav', 'hidden'); else localStorage.removeItem('ec.nav'); } catch { /* private mode: just this visit */ }
+}
+
 const has = (u: PublicUser, ...p: Perm[]) => p.some((x) => u.permissions.includes(x));
 export const canApproveAny = (u: PublicUser) => has(u, 'claim.approve', 'claim.approve_final', 'claim.approve_any');
 export const canSettings = (u: PublicUser) => has(u, 'settings.manage', 'user.manage', 'role.manage', 'category.manage');
@@ -65,7 +71,9 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
 
   return (
     <div className="shell">
+      <button className="nav-show btn icon" onClick={() => setNavHidden(false)} title="Show menu" aria-label="Show menu"><Icon name="menu" /></button>
       <aside className="sidebar">
+        <button className="nav-hide btn ghost icon sm" onClick={() => setNavHidden(true)} title="Hide menu" aria-label="Hide menu"><Icon name="chevronLeft" /></button>
         <div className="brand" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
           <img src={logoUrl(settings)} className="logo" alt={settings.companyName} />
           <div className="eyebrow" style={{ fontSize: 10.5 }}>{settings.appName}</div>
