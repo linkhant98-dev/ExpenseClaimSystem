@@ -23,9 +23,16 @@ export const AdvanceSchema = z.object({
   title: z.string().trim().min(1, 'required').max(200),
   notes: z.string().max(2000).default(''),
   approverId: id.nullable().default(null),
-  amount: z.number().positive('must be more than 0').max(1e11),
+  /** What the money is for, line by line; the advance is their total. */
+  items: z.array(z.object({
+    description: z.string().trim().min(1, 'required').max(500),
+    qty: z.number().positive('must be more than 0').max(1e6).default(1),
+    amount: z.number().positive('must be more than 0').max(1e11),
+  })).max(50).default([]),
+  /** Older single-amount requests (no items). */
+  amount: z.number().positive('must be more than 0').max(1e11).optional(),
   neededBy: date.nullable().default(null),
-});
+}).refine((b) => b.items.length > 0 || b.amount !== undefined, { message: 'Add at least one item with an amount.', path: ['items'] });
 
 export const ActionSchema = z.object({
   action: z.enum(['submit', 'approve', 'reject', 'pay', 'unpay', 'withdraw', 'cancel']),

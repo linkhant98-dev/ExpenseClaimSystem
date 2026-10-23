@@ -30,7 +30,8 @@ async function voucherData(id: string): Promise<VoucherData> {
   const raw = (await one<Row>('SELECT user_id, paid_by FROM claims WHERE id = $1', [id]))!;
   const items = await q<Row>('SELECT description, qty, amount FROM claim_items WHERE claim_id = $1 ORDER BY sort, expense_date', [id]);
   const approvals = await q<Row>('SELECT stage, user_id, user_name, at FROM claim_approvals WHERE claim_id = $1 ORDER BY stage, at', [id]);
-  const lines = c.kind === 'advance'
+  // An advance's lines are what the money is for; an old single-line advance shows its purpose.
+  const lines = c.kind === 'advance' && items.length <= 1
     ? [{ particular: `Cash advance - ${c.title}`, qty: '1', amount: c.total }]
     : items.map((i) => ({ particular: i.description, qty: fmtQty(i.qty), amount: i.amount }));
   let total = c.total;

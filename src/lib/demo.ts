@@ -378,16 +378,16 @@ async function loadDemo(db: PoolClient) {
 
   /* ---- Cash advances: every state, each with its settlement claim where there is one ---- */
   type AdvState = 'submitted' | 'approved' | 'outstanding' | 'settled' | 'settling';
-  const ADV: { who: string; daysAgo: number; title: string; amount: number; state: AdvState; spend?: [string, string, number][] }[] = [
+  const ADV: { who: string; daysAgo: number; title: string; amount: number; state: AdvState; spend?: [string, string, number][]; lines?: [string, number, number][] }[] = [
     { who: 'aye', daysAgo: 150, title: 'Advance – Naypyitaw trade fair', amount: 900000, state: 'settled', spend: [['Trip', 'Flight Yangon – Naypyitaw return', 230000], ['Trip', 'Hotel, 3 nights', 360000], ['Entertainment', 'Buyer dinner', 285000]] },
     { who: 'zaw', daysAgo: 110, title: 'Advance – warehouse repairs materials', amount: 600000, state: 'settled', spend: [['Others', 'Roofing sheets and screws', 452000], ['Others', 'Labour, 3 days', 180000]] },
     { who: 'min', daysAgo: 80, title: 'Advance – Mandalay customer visits', amount: 500000, state: 'settled', spend: [['Trip', 'Express bus return', 56000], ['Trip', 'Hotel, 2 nights', 190000], ['Entertainment', 'Meals and client lunch', 148000], ['Transportation', 'Taxis in Mandalay', 61000]] },
-    { who: 'may', daysAgo: 60, title: 'Advance – product launch event', amount: 1500000, state: 'settled', spend: [['Entertainment', 'Event catering', 820000], ['Office Supply', 'Banners and printing', 540000], ['Transportation', 'Equipment transport', 140000]] },
+    { who: 'may', daysAgo: 60, title: 'Advance – product launch event', amount: 1500000, lines: [['Event catering', 1, 850000], ['Banners and printing', 1, 500000], ['Equipment transport', 1, 150000]], state: 'settled', spend: [['Entertainment', 'Event catering', 820000], ['Office Supply', 'Banners and printing', 540000], ['Transportation', 'Equipment transport', 140000]] },
     { who: 'naing', daysAgo: 45, title: 'Advance – Bago delivery run', amount: 300000, state: 'outstanding' },
     { who: 'phyo', daysAgo: 12, title: 'Advance – Taunggyi distributor visit', amount: 650000, state: 'settling', spend: [['Trip', 'Flight Yangon – Heho return', 298000], ['Trip', 'Hotel, 2 nights', 176000], ['Entertainment', 'Distributor dinner', 132000]] },
-    { who: 'ei', daysAgo: 9, title: 'Advance – network cabling for new office', amount: 450000, state: 'outstanding' },
-    { who: 'aye', daysAgo: 3, title: 'Advance – Mawlamyine market survey', amount: 400000, state: 'submitted' },
-    { who: 'zaw', daysAgo: 2, title: 'Advance – generator spare parts', amount: 750000, state: 'approved' },
+    { who: 'ei', daysAgo: 9, title: 'Advance – network cabling for new office', amount: 450000, lines: [['Cat6 cable (box)', 3, 330000], ['RJ45 plugs and crimping tool', 1, 120000]], state: 'outstanding' },
+    { who: 'aye', daysAgo: 3, title: 'Advance – Mawlamyine market survey', amount: 400000, lines: [['Bus ticket Yangon – Mawlamyine return', 2, 70000], ['Hotel, 3 nights', 1, 180000], ['Meals', 1, 90000], ['Local transport', 1, 60000]], state: 'submitted' },
+    { who: 'zaw', daysAgo: 2, title: 'Advance – generator spare parts', amount: 750000, lines: [['Fuel filter', 4, 180000], ['Starter motor', 1, 420000], ['Fan belts', 1, 150000]], state: 'approved' },
   ];
   const stagesThrough = async (id: string, owner: string, approver: string | null, total: number, submitted: Date, upto: number) => {
     const st = await buildStages(db, ids[owner], approver, total);
@@ -407,7 +407,8 @@ async function loadDemo(db: PoolClient) {
     const advNo = await nextClaimNo(db, created, 'advance');
     const adv = (await one<Row>(`INSERT INTO claims (kind, claim_no, user_id, title, notes, approver_id, total, needed_by, created_at, updated_at) VALUES ('advance',$1,$2,$3,'',$4,$5,$6,$7,$7) RETURNING id`,
       [advNo, ids[who.key], a.title, approver, a.amount, reqDay, created], db))!.id as string;
-    await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, amount, sort) VALUES ($1,$2,NULL,$3,$4,0)', [adv, reqDay, a.title, a.amount], db);
+    const advLines: [string, number, number][] = a.lines ?? [[a.title, 1, a.amount]];
+    for (const [i, [d, qty, amt]] of advLines.entries()) await q('INSERT INTO claim_items (claim_id, expense_date, category_id, description, qty, amount, sort) VALUES ($1,$2,NULL,$3,$4,$5,$6)', [adv, reqDay, d, qty, amt, i], db);
     await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,$3,'Cash advance requested','',$4)`, [adv, ids[who.key], who.name, created], db);
     const submitted = new Date(created.getTime() + 3600e3);
     await q(`INSERT INTO claim_events (claim_id, user_id, user_name, action, note, at) VALUES ($1,$2,$3,'Submitted','',$4)`, [adv, ids[who.key], who.name, submitted], db);

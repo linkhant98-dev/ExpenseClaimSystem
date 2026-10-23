@@ -246,6 +246,16 @@ a.list-item:hover { background: var(--surface-2); }
   .item-row .cell::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 650; color: var(--muted); margin: 0 0 3px 2px; }
 }
 .item-row .cell .input { width: 100%; }
+/* Cash advance lines: Item | Qty | Amount */
+.adv-row { display: grid; grid-template-columns: minmax(0, 1fr) 80px 160px 40px; gap: 8px; align-items: start; }
+.adv-row .cell .input { width: 100%; }
+@container (max-width: 560px) {
+  .adv-row { grid-template-columns: 1fr 1fr; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+  .adv-row .desc, .adv-row .rm { grid-column: 1 / -1; }
+  .adv-row .rm { justify-self: end; }
+  .adv-head { display: none !important; }
+  .adv-row .cell::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 650; color: var(--muted); margin: 0 0 3px 2px; }
+}
 
 /* ---------- timeline ---------- */
 .timeline { list-style: none; margin: 0; padding: 0; }

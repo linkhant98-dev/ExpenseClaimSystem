@@ -140,7 +140,14 @@ export async function listClaims(user: PublicUser, f: ListFilter) {
 
 /* ---------- writing ---------- */
 export interface ClaimIn { title: string; notes: string; approverId: string | null; items: ClaimItem[]; advanceId?: string | null }
-export interface AdvanceIn { title: string; notes: string; approverId: string | null; amount: number; neededBy: string | null }
+export interface AdvanceIn { title: string; notes: string; approverId: string | null; items: { description: string; qty: number; amount: number }[]; amount?: number; neededBy: string | null }
+/** An advance's lines (or one line with the purpose, for a single-amount request). */
+const advanceItems = (b: AdvanceIn): ClaimItem[] => {
+  const day = b.neededBy || new Date().toISOString().slice(0, 10);
+  return b.items.length
+    ? b.items.map((i) => ({ expenseDate: day, categoryId: null, description: i.description.trim(), qty: i.qty, amount: i.amount }))
+    : [{ expenseDate: day, categoryId: null, description: b.title.trim(), amount: b.amount ?? 0 }];
+};
 
 async function addEvent(db: Db, claimId: string, user: PublicUser | null, action: string, note = '') {
   await q('INSERT INTO claim_events (claim_id, user_id, user_name, action, note) VALUES ($1,$2,$3,$4,$5)', [claimId, user?.id ?? null, user?.name ?? 'System', action, note], db);
@@ -180,7 +187,7 @@ export async function createAdvance(user: PublicUser, b: AdvanceIn) {
     await db.query('SELECT pg_advisory_xact_lock(825002)');
     const r = await one<Row>(`INSERT INTO claims (kind, claim_no, user_id, title, notes, approver_id, needed_by) VALUES ('advance', $1, $2, $3, $4, $5, $6) RETURNING id`,
       [await nextClaimNo(db, new Date(), 'advance'), user.id, b.title.trim(), b.notes.trim(), b.approverId, b.neededBy], db);
-    await writeItems(db, r!.id, [{ expenseDate: b.neededBy || new Date().toISOString().slice(0, 10), categoryId: null, description: b.title.trim(), amount: b.amount }]);
+    await writeItems(db, r!.id, advanceItems(b));
     await addEvent(db, r!.id, user, 'Cash advance requested');
     return r!.id as string;
   });
@@ -192,7 +199,7 @@ export async function updateAdvance(user: PublicUser, id: string, b: AdvanceIn) 
     if (c.kind !== 'advance' || !canEdit(user, c)) throw new HttpError(409, 'locked', 'This advance can no longer be changed.');
     await checkApprover(db, user, b.approverId);
     await q('UPDATE claims SET title = $2, notes = $3, approver_id = $4, needed_by = $5, updated_at = now() WHERE id = $1', [id, b.title.trim(), b.notes.trim(), b.approverId, b.neededBy], db);
-    await writeItems(db, id, [{ expenseDate: b.neededBy || new Date().toISOString().slice(0, 10), categoryId: null, description: b.title.trim(), amount: b.amount }]);
+    await writeItems(db, id, advanceItems(b));
   });
 }
 
