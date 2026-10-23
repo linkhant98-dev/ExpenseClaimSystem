@@ -2,94 +2,134 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Empty, Icon, Kpi, Loading, MonthBars, StatusBadge, useApp, useLoad } from '@/components/ui';
-import { api, fmtDate, fmtShort, MONTHS, MONTHS_LONG, downloadUrl } from '@/lib/client';
+import { api, fmtDate, fmtShort, downloadUrl } from '@/lib/client';
+import { DemoBar } from '@/components/DemoBar';
+import { PeriodPicker, initialPeriod, monthLabels, monthPeriod, type Period } from '@/components/PeriodPicker';
 import { downloadReceiptsZip } from '@/lib/receipts';
+import { GroupTable, type GroupTotal } from '@/components/GroupTable';
 import type { ClaimStatus, PublicUser } from '@/lib/types';
 
 interface G { name: string; total: number; count: number; budget?: number | null }
 interface Report {
-  total: number; claims: number; byMonth: { month: number; total: number; count: number }[];
-  byCategory: G[]; byEmployee: G[]; byDepartment: G[];
-  rows: { id: string; date: string; claimId: string; claimNo: string; title: string; employee: string; category: string; description: string; amount: number; status: ClaimStatus }[];
+  total: number; claims: number; byMonth: { month: string; total: number; count: number }[];
+  advances: { id: string; advanceNo: string; title: string; employee: string; status: ClaimStatus; amount: number; requested: string; disbursed: string | null; settledBy: string; settleClaimId: string | null; expenses: number | null; difference: number | null }[];
+  advanceTotals: { issued: number; outstanding: number; settled: number };
+  byCategory: G[]; byGroup: GroupTotal[]; byProject: G[]; byEmployee: G[]; byDepartment: G[];
+  rows: { id: string; date: string; claimId: string; claimNo: string; title: string; employee: string; category: string; group: string; project: string; source: string; description: string; amount: number; status: ClaimStatus }[];
 }
 
 export default function Reports() {
   const { money, toast, can } = useApp();
   const mgr = can('report.view_all');
-  const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(0);
+  const [period, setPeriod] = useState<Period>(() => initialPeriod('this_year'));
   const [basis, setBasis] = useState('spent');
   const [userId, setUserId] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [projects, setProjects] = useState<{ id: string; name: string; code: string }[]>([]);
   const [users, setUsers] = useState<PublicUser[]>([]);
   const [cats, setCats] = useState<{ id: string; name: string }[]>([]);
   const [zip, setZip] = useState('');
-  const qs = `year=${year}&month=${month || ''}&basis=${basis}&userId=${userId}&categoryId=${categoryId}`;
+  const qs = `from=${period.from}&to=${period.to}&basis=${basis}&userId=${userId}&categoryId=${categoryId}&projectId=${projectId}`;
   const { data, error } = useLoad(() => api<Report>(`reports?${qs}`), [qs]);
 
   useEffect(() => {
+    api<{ projects: { id: string; name: string; code: string }[] }>('lists/projects?all=1').then((r) => setProjects(r.projects)).catch(() => {});
     api<{ categories: { id: string; name: string }[] }>('categories?all=1').then((r) => setCats(r.categories)).catch(() => {});
     if (mgr) api<{ users: PublicUser[] }>('users').then((r) => setUsers(r.users)).catch(() => {});
   }, [mgr]);
 
-  const period = month ? `${MONTHS_LONG[month - 1]} ${year}` : String(year);
+  const label = `${fmtDate(period.from)} – ${fmtDate(period.to)}`;
+  const months = data ? Math.max(1, data.byMonth.length) : 1;
 
   /** The selected month or year: Excel summary plus every receipt, built in the browser (no server size limit). */
   const downloadZip = async () => {
     setZip('Preparing…');
     try {
-      const name = `expense-record-${month ? `${year}-${String(month).padStart(2, '0')}` : year}.zip`;
+      const name = `expense-record_${period.from}_to_${period.to}.zip`;
       const r = await downloadReceiptsZip(qs, name, (msg, pct) => setZip(`${msg.replace('…', '')} ${pct}%`));
       toast(`Downloaded ${r.receipts} receipt(s) + Excel`);
     } catch (e) { toast((e as Error).message); } finally { setZip(''); }
   };
 
-  const years = Array.from({ length: 6 }, (_, i) => now.getFullYear() - i);
-
   return (
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <div><h1>Reports</h1><div className="muted small">{mgr ? 'Company expenses' : 'Your expenses'} · {period} · by expense date</div></div>
+        <div><h1>Reports</h1><div className="muted small">{mgr ? 'Company expenses' : 'Your expenses'} · {label} · by expense date</div></div>
         <div className="row wrap">
           <button className="btn" onClick={() => downloadUrl(`/api/reports/xlsx?${qs}`, 'expenses.xlsx').catch((e) => toast(e.message))}><Icon name="download" /> Excel</button>
           <button className="btn primary" onClick={downloadZip} disabled={!!zip}><Icon name="download" /> {zip || `Receipts + Excel (.zip)`}</button>
         </div>
       </div>
 
-      <div className="card card-pad">
+      <DemoBar />
+      <div className="card card-pad stack">
+        <PeriodPicker value={period} onChange={setPeriod} />
         <div className="form-grid" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))` }}>
-          <label className="field">Year<select className="input" value={year} onChange={(e) => setYear(Number(e.target.value))}>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
-          <label className="field">Month<select className="input" value={month} onChange={(e) => setMonth(Number(e.target.value))}><option value={0}>Whole year</option>{MONTHS_LONG.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
           <label className="field">Include<select className="input" value={basis} onChange={(e) => setBasis(e.target.value)}>
             <option value="spent">Approved + paid</option><option value="paid">Paid only</option><option value="pending">Pending only</option><option value="all">All submitted</option>
           </select></label>
           {mgr && <label className="field">Employee<select className="input" value={userId} onChange={(e) => setUserId(e.target.value)}><option value="">Everyone</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>}
           <label className="field">Category<select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">All categories</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          {projects.length > 0 && <label className="field">Project<select className="input" value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">All projects</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.code ? `${p.code} · ${p.name}` : p.name}</option>)}</select></label>}
         </div>
-        <div className="tiny muted" style={{ marginTop: 10 }}>Tip: tap a bar to see one month. For any other date range, use <b>Settings → Download receipts</b>{mgr ? '' : ' (finance/admin)'}.</div>
+        <div className="tiny muted">Tip: tap a bar to see that month. Cash advances are listed separately below and are not counted as spending.</div>
       </div>
 
       {error && <div className="alert error">{error}</div>}
       {!data ? <Loading /> : (
         <>
           <div className="grid kpis">
-            <Kpi label={`Total · ${period}`} value={money(data.total)} />
+            <Kpi label="Total spent" value={money(data.total)} sub={label} />
             <Kpi label="Claims" value={data.claims} sub={`${data.rows.length} item(s)`} />
-            <Kpi label="Average per month" value={money(month ? data.total : data.total / Math.max(1, year === now.getFullYear() ? now.getMonth() + 1 : 12))} />
-            <Kpi label="Top category" value={data.byCategory[0]?.name ?? '—'} sub={data.byCategory[0] ? money(data.byCategory[0].total) : ''} />
+            <Kpi label="Average per month" value={money(Math.round(data.total / months))} sub={`${months} month(s)`} />
+            <Kpi label="Top category" value={data.byGroup[0]?.name ?? '—'} sub={data.byGroup[0] ? `${money(data.byGroup[0].total)} · ${(data.byGroup[0].pct * 100).toFixed(1)}%` : ''} />
           </div>
 
-          {!month && (
+          {data.byMonth.length > 1 && (
             <div className="card card-pad">
               <h2>By month</h2>
-              <MonthBars data={data.byMonth.map((m) => ({ a: m.total }))} labels={MONTHS} fmt={fmtShort} onPick={(i) => setMonth(i + 1)} />
+              <MonthBars data={data.byMonth.map((m) => ({ a: m.total }))} labels={monthLabels(data.byMonth.map((m) => m.month))} fmt={fmtShort} onPick={(i) => setPeriod(monthPeriod(data.byMonth[i].month))} />
             </div>
           )}
 
+          <div className="grid halves" style={{ alignItems: 'start' }}>
+            <GroupTable groups={data.byGroup} money={money} />
+            <Breakdown title="By category (budget)" rows={data.byCategory} money={money} budgets={months >= 12} />
+          </div>
           <div className="grid halves">
-            <Breakdown title="By category" rows={data.byCategory} money={money} budgets={!month} />
+            {data.byProject.length > 0 && <Breakdown title="By project" rows={data.byProject} money={money} />}
             <Breakdown title={mgr ? 'By employee' : 'By department'} rows={mgr ? data.byEmployee : data.byDepartment} money={money} />
+          </div>
+
+          <div className="card">
+            <div className="card-head"><h2>Cash advances</h2><span className="tiny muted">requested in period · {data.advances.length}</span></div>
+            <div className="grid kpis card-pad" style={{ paddingTop: 12 }}>
+              <Kpi label="Disbursed" value={money(data.advanceTotals.issued)} />
+              <Kpi label="Settled" value={money(data.advanceTotals.settled)} />
+              <Kpi label="Outstanding" value={money(data.advanceTotals.outstanding)} sub="disbursed, not settled yet" />
+            </div>
+            {data.advances.length > 0 && (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Advance</th>{mgr && <th>Employee</th>}<th>Purpose</th><th>Status</th><th className="right">Amount</th><th className="hide-sm">Settled by</th><th className="right hide-sm">Expenses</th><th className="right hide-sm">Difference</th></tr></thead>
+                  <tbody>
+                    {data.advances.map((a) => (
+                      <tr key={a.id}>
+                        <td className="small"><Link href={`/claims/${a.id}`}>{a.advanceNo}</Link><div className="tiny muted">{fmtDate(a.requested)}</div></td>
+                        {mgr && <td className="small">{a.employee}</td>}
+                        <td className="small">{a.title}</td>
+                        <td><StatusBadge status={a.status} kind="advance" /></td>
+                        <td className="right num" style={{ fontWeight: 600 }}>{money(a.amount)}</td>
+                        <td className="small hide-sm">{a.settleClaimId ? <Link href={`/claims/${a.settleClaimId}`}>{a.settledBy}</Link> : '—'}</td>
+                        <td className="right num small hide-sm">{a.expenses !== null ? money(a.expenses) : '—'}</td>
+                        <td className="right num small hide-sm">{a.difference === null ? '—' : a.difference >= 0 ? `+${money(a.difference)}` : `−${money(-a.difference)}`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           <div className="card">
@@ -104,7 +144,7 @@ export default function Reports() {
                         <td className="small" style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.date)}</td>
                         <td className="small"><Link href={`/claims/${r.claimId}`}>{r.claimNo}</Link></td>
                         {mgr && <td className="small">{r.employee}</td>}
-                        <td className="small">{r.category}</td>
+                        <td className="small">{r.group && r.group !== r.category ? <span className="muted">{r.group} › </span> : null}{r.category}{r.project && <div className="tiny muted">Project: {r.project}</div>}</td>
                         <td className="small">{r.description}</td>
                         <td><StatusBadge status={r.status} /></td>
                         <td className="right num" style={{ fontWeight: 600 }}>{money(r.amount)}</td>

@@ -1,20 +1,8 @@
 import { one, q, type Db } from './db';
 import type { Settings } from './types';
+import { DEFAULT_SETTINGS } from './seed';
 
-export const defaultSettings = (): Settings => ({
-  companyName: 'Sunfix',
-  currency: 'MMK',
-  timezone: 'Asia/Yangon',
-  telegramGroupChatId: '',
-  financeEmails: '',
-  highValueThreshold: 0,
-  maxAttachmentMb: 4,
-  supportEmail: '',
-  appName: 'Expense Claims',
-  primaryColor: '#008b47',
-  logoVersion: 0,
-  claimNoFormat: 'EC-{YYYY}-{SEQ5}',
-});
+export const defaultSettings = (): Settings => ({ ...DEFAULT_SETTINGS });
 
 export async function getSettings(db?: Db): Promise<Settings> {
   const r = await one<{ data: Partial<Settings> }>('SELECT data FROM settings WHERE id = 1', [], db);

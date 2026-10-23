@@ -25,11 +25,6 @@ export async function saveDepartment(b: { name: string; active: boolean }, id?: 
 
 /* ---------- payment methods ---------- */
 export interface PayMethodDef { key: string; name: string; kind: 'petty_cash' | 'other'; refLabel: string; active: boolean }
-export const DEFAULT_PAY_METHODS: PayMethodDef[] = [
-  { key: 'petty_cash', name: 'Petty cash', kind: 'petty_cash', refLabel: 'Voucher no', active: true },
-  { key: 'bank', name: 'Bank transfer', kind: 'other', refLabel: 'Transfer ID', active: true },
-  { key: 'cash', name: 'Cash / other', kind: 'other', refLabel: 'Reference', active: true },
-];
 export async function listPayMethods(all = true): Promise<PayMethodDef[]> {
   return (await q<Row>(`SELECT * FROM payment_methods ${all ? '' : 'WHERE active'} ORDER BY sort, name`))
     .map((r) => ({ key: r.key, name: r.name, kind: r.kind, refLabel: r.ref_label, active: r.active }));
@@ -51,11 +46,16 @@ export async function savePayMethod(b: { name: string; refLabel: string; active:
     [k, b.name.trim(), b.refLabel.trim() || 'Reference', b.active]);
 }
 
+/* Projects moved to ./projects (the project master). */
+export { listProjects } from './projects';
+
 /* ---------- claim numbers ---------- */
-/** The next free claim number. Skips numbers already used (e.g. after the format changed back). */
-export async function nextClaimNo(db: Db) {
-  const fmt = (await getSettings(db)).claimNoFormat || 'EC-{YYYY}-{SEQ5}';
-  const now = new Date(), scope = counterScope(fmt, now);
+/** The next free claim number (for a date, so demo claims from last year get last year's numbers). Skips numbers already used. */
+export async function nextClaimNo(db: Db, now = new Date(), kind: 'claim' | 'advance' = 'claim') {
+  const st = await getSettings(db);
+  const fmt = kind === 'advance' ? st.advanceNoFormat || 'CA-{YYYY}-{SEQ5}' : st.claimNoFormat || 'EC-{YYYY}-{SEQ5}';
+  // Advances keep their own running number.
+  const scope = (kind === 'advance' ? 'advance:' : '') + counterScope(fmt, now);
   for (let tries = 0; tries < 1000; tries++) {
     const r = await one<{ n: number }>(`INSERT INTO claim_counters (scope, n) VALUES ($1, 1) ON CONFLICT (scope) DO UPDATE SET n = claim_counters.n + 1 RETURNING n`, [scope], db);
     const no = formatClaimNo(fmt, now, r!.n);

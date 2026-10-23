@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client';
 import { Icon } from '@/components/ui';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 const POINTS = [
   ['receipt', 'Claim in seconds', 'Add items and snap receipts from your phone.'],
@@ -98,6 +99,7 @@ export function LoginForm({ company, appName, logo, firstRun }: { company: strin
             {busy ? <><span className="spinner" style={{ width: 16, height: 16, borderWidth: 2, borderTopColor: '#fff' }} /> Signing in…</> : 'Sign in'}
           </button>
           <div className="tiny muted" style={{ textAlign: 'center' }}>After 5 wrong passwords the account locks for one minute.</div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}><ThemeToggle /></div>
           <div className="auth-links"><a href="/privacy">Privacy Policy</a><a href="/support">Support</a></div>
         </form>
       </main>

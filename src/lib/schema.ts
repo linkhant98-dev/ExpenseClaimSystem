@@ -221,6 +221,52 @@ CREATE TABLE IF NOT EXISTS assets (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Demo data (Settings → Demo data) is flagged so it can be reset or removed without touching real records.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE petty_funds ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE approval_rules ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE payment_methods ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS demo_budget boolean NOT NULL DEFAULT false;
+
+-- Cash advances are claims of kind 'advance'. An expense claim can settle one advance (advance_id):
+-- the company pays the difference, or the employee returns the leftover (pay_amount < 0). A settled advance is 'settled'.
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'claim';
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS advance_id uuid REFERENCES claims(id) ON DELETE SET NULL;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS pay_amount numeric(14,2);
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS needed_by date;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS settled_at timestamptz;
+CREATE INDEX IF NOT EXISTS claims_kind ON claims(kind, status);
+CREATE INDEX IF NOT EXISTS claims_advance ON claims(advance_id);
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'claims_status_check2') THEN
+    ALTER TABLE claims DROP CONSTRAINT IF EXISTS claims_status_check;
+    ALTER TABLE claims ADD CONSTRAINT claims_status_check2 CHECK (status IN ('draft','submitted','approved','rejected','paid','cancelled','settled'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'claims_kind_check') THEN
+    ALTER TABLE claims ADD CONSTRAINT claims_kind_check CHECK (kind IN ('claim','advance'));
+  END IF;
+  -- 'return' = an employee paying back the unused part of an advance into petty cash.
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'petty_txns_kind_check2') THEN
+    ALTER TABLE petty_txns DROP CONSTRAINT IF EXISTS petty_txns_kind_check;
+    ALTER TABLE petty_txns ADD CONSTRAINT petty_txns_kind_check2 CHECK (kind IN ('topup','payout','adjust','reversal','return'));
+  END IF;
+END $$;
+
+-- Cash book (Sept 2026 cashbook format): two-level categories, projects, and expenses paid straight from petty cash.
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS group_name text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS projects (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL UNIQUE,
+  active boolean NOT NULL DEFAULT true,
+  demo boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE claim_items ADD COLUMN IF NOT EXISTS project_id uuid REFERENCES projects(id) ON DELETE SET NULL;
+-- 'cashbook' = an expense recorded straight in the cash book (no claim/approval); 'claim' = a normal claim.
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'claim';
+
 CREATE TABLE IF NOT EXISTS notify_log (
   id bigserial PRIMARY KEY,
   channel text NOT NULL,
@@ -230,4 +276,29 @@ CREATE TABLE IF NOT EXISTS notify_log (
   error text NOT NULL DEFAULT '',
   at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Advance Settlement Form: the person's position, and an invoice number and quantity on each expense line.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS position text NOT NULL DEFAULT '';
+ALTER TABLE claim_items ADD COLUMN IF NOT EXISTS invoice_no text NOT NULL DEFAULT '';
+ALTER TABLE claim_items ADD COLUMN IF NOT EXISTS qty numeric(12,2) NOT NULL DEFAULT 1;
+
+-- Project master: code, client, manager, budget, dates and status. Claims and cash advances link to a project
+-- (claims.project_id); each expense line carries its project too (claim_items.project_id), defaulting to the claim's.
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS code text NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS client text NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS manager_id uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS budget numeric(14,2);
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS start_date date;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS end_date date;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'projects_status_check') THEN
+    ALTER TABLE projects ADD CONSTRAINT projects_status_check CHECK (status IN ('active','on_hold','closed'));
+  END IF;
+END $$;
+UPDATE projects SET status = 'closed' WHERE NOT active AND status = 'active';
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS project_id uuid REFERENCES projects(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS claims_project ON claims(project_id);
+CREATE INDEX IF NOT EXISTS claim_items_project ON claim_items(project_id);
 `;

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Icon, Modal, initials, useApp } from '@/components/ui';
+import { SignatureCard } from '@/components/SignaturePad';
 import { api } from '@/lib/client';
 import { biometry, forgetPushToken, isNative, lockEnabled, setLockEnabled, verifyBiometric, type Biometry } from '@/lib/native';
 import type { PublicUser } from '@/lib/types';
@@ -63,7 +64,7 @@ export default function Profile() {
     <div className="page stack" style={{ maxWidth: 760 }}>
       <div className="row">
         <div className="avatar" style={{ width: 54, height: 54, fontSize: 19 }}>{initials(user.name)}</div>
-        <div className="grow"><h1>{user.name}</h1><div className="muted small">@{user.username} · {user.roleName}{user.department ? ` · ${user.department}` : ''}</div></div>
+        <div className="grow"><h1>{user.name}</h1><div className="muted small">@{user.username} · {user.roleName}{user.position ? ` · ${user.position}` : ''}{user.department ? ` · ${user.department}` : ''}</div></div>
         <button className="btn" onClick={logout}><Icon name="logout" /> Sign out</button>
       </div>
       {err && <div className="alert error">{err}</div>}
@@ -91,6 +92,7 @@ export default function Profile() {
         </div>
         <div className="modal-foot"><button className="btn primary" onClick={save}>Save</button></div>
       </div>
+      <SignatureCard />
       <div className="card">
         <div className="card-head"><h2>Change password</h2></div>
         <div className="card-pad form-grid">

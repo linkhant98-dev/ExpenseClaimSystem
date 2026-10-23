@@ -18,14 +18,15 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type UserRow = Record<string, any>;
 
-export const USER_SELECT = `SELECT u.*, a.name AS approver_name, r.name AS role_name, r.permissions FROM users u LEFT JOIN users a ON a.id = u.approver_id LEFT JOIN roles r ON r.key = u.role`;
+export const USER_SELECT = `SELECT u.*, a.name AS approver_name, r.name AS role_name, r.permissions, EXISTS (SELECT 1 FROM assets sg WHERE sg.key = 'sig:' || u.id) AS has_signature FROM users u LEFT JOIN users a ON a.id = u.approver_id LEFT JOIN roles r ON r.key = u.role`;
 
 export function toPublicUser(r: UserRow): PublicUser {
   return {
-    id: r.id, username: r.username, name: r.name, email: r.email, department: r.department, role: r.role, roleName: r.role_name || r.role, permissions: permsFor(r.role, r.permissions),
+    id: r.id, username: r.username, name: r.name, email: r.email, department: r.department, position: r.position || '', role: r.role, roleName: r.role_name || r.role, permissions: permsFor(r.role, r.permissions),
     approverId: r.approver_id, approverName: r.approver_name || '', telegramChatId: r.telegram_chat_id,
     notifyEmail: r.notify_email, notifyTelegram: r.notify_telegram, notifyPush: r.notify_push ?? true, defaultPw: r.default_pw, active: r.active,
     lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
+    hasSignature: !!r.has_signature,
   };
 }
 
@@ -77,7 +78,7 @@ export async function currentUser(): Promise<PublicUser | null> {
   if (!token) return null;
   await ready();
   const r = await one<UserRow>(
-    `SELECT u.*, a.name AS approver_name, r.name AS role_name, r.permissions FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.*, a.name AS approver_name, r.name AS role_name, r.permissions, EXISTS (SELECT 1 FROM assets sg WHERE sg.key = 'sig:' || u.id) AS has_signature FROM sessions s JOIN users u ON u.id = s.user_id
        LEFT JOIN users a ON a.id = u.approver_id LEFT JOIN roles r ON r.key = u.role
       WHERE s.id = $1 AND s.expires_at > now() AND u.active`, [sha256(token)]);
   return r ? toPublicUser(r) : null;
