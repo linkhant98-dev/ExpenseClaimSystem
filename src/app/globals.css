@@ -315,7 +315,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 .eyebrow::before { content: ''; width: 28px; height: 2px; background: var(--primary); flex-shrink: 0; }
 .auth-side .eyebrow { color: #8fd9ae; }
 .auth-side .eyebrow::before { background: #2fbf71; }
-.logo { display: block; height: 26px; width: auto; }
+.logo { display: block; height: 26px; width: auto; max-width: 100%; object-fit: contain; align-self: flex-start; }
 .logo-sm { height: 20px; }
 .logo-chip { display: inline-flex; align-items: center; background: #fff; border-radius: 8px; padding: 8px 12px; }
 .brand-sub { display: block; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .02em; margin-top: 3px; }
