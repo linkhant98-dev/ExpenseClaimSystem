@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Empty, Icon, Kpi, Loading, MonthBars, StatusBadge, useApp, useLoad } from '@/components/ui';
 import { api, fmtDate, fmtShort, downloadUrl } from '@/lib/client';
+import { DemoBar } from '@/components/DemoBar';
 import { PeriodPicker, initialPeriod, monthLabels, monthPeriod, type Period } from '@/components/PeriodPicker';
 import { downloadReceiptsZip } from '@/lib/receipts';
 import type { ClaimStatus, PublicUser } from '@/lib/types';
@@ -57,6 +58,7 @@ export default function Reports() {
         </div>
       </div>
 
+      <DemoBar />
       <div className="card card-pad stack">
         <PeriodPicker value={period} onChange={setPeriod} />
         <div className="form-grid" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))` }}>

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Icon, Loading, Modal, useApp, useLoad } from '../ui';
 import { api } from '@/lib/client';
 
-interface Status { loaded: boolean; people: number; claims: number; funds: number; realClaims: number; realPeople: number; password: string }
+export interface DemoStatus { loaded: boolean; people: number; claims: number; advances: number; funds: number; realClaims: number; realPeople: number; password: string }
 
 const LOGINS = [
   ['khin', 'Director', 'Approves claims from 2,000,000'], ['thandar', 'Finance', 'Finance check, payments, reports'], ['nilar', 'Cashier', 'Pays claims, HQ petty cash'],
@@ -14,7 +14,7 @@ const LOGINS = [
 /** Settings → Demo data: load, reset or remove a year of sample data. Real records are never touched. */
 export function DemoData() {
   const { user, toast } = useApp();
-  const { data, setData } = useLoad(() => api<Status>('demo'), []);
+  const { data, setData } = useLoad(() => api<DemoStatus>('demo'), []);
   const [ask, setAsk] = useState<'' | 'reset' | 'remove'>('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
@@ -23,7 +23,7 @@ export function DemoData() {
   const run = async (action: 'load' | 'reset' | 'remove', confirm = '') => {
     setBusy(action); setErr('');
     try {
-      setData(await api<Status>('demo', { body: { action, confirm } })); setAsk('');
+      setData(await api<DemoStatus>('demo', { body: { action, confirm } })); setAsk('');
       toast(action === 'remove' ? 'Demo data removed' : 'Demo data ready — reloading');
       if (action !== 'remove') setTimeout(() => window.location.reload(), 900);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(''); }
@@ -44,7 +44,7 @@ export function DemoData() {
         <div className="grid kpis">
           <div className="card kpi"><div className="label">Status</div><div className="value" style={{ fontSize: 18 }}>{data.loaded ? <span className="badge t-green">Loaded</span> : <span className="badge t-gray">Not loaded</span>}</div></div>
           <div className="card kpi"><div className="label">Demo people</div><div className="value">{data.people}</div></div>
-          <div className="card kpi"><div className="label">Demo claims</div><div className="value">{data.claims}</div></div>
+          <div className="card kpi"><div className="label">Demo claims</div><div className="value">{data.claims}</div><div className="sub">+ {data.advances} cash advances</div></div>
           <div className="card kpi"><div className="label">Your real data</div><div className="value">{data.realClaims}</div><div className="sub">claims · {data.realPeople} people (kept)</div></div>
         </div>
         {!admin && <div className="alert warn small">Only an admin can load or reset demo data.</div>}
@@ -72,7 +72,7 @@ export function DemoData() {
   );
 }
 
-function ConfirmDemo({ action, busy, onClose, onConfirm }: { action: 'reset' | 'remove'; busy: boolean; onClose: () => void; onConfirm: (c: string) => void }) {
+export function ConfirmDemo({ action, busy, onClose, onConfirm }: { action: 'reset' | 'remove'; busy: boolean; onClose: () => void; onConfirm: (c: string) => void }) {
   const [text, setText] = useState('');
   const word = action.toUpperCase();
   return (

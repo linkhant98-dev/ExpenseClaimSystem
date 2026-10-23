@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Empty, Icon, Kpi, Loading, MonthBars, StatusBadge, useApp, useLoad } from '@/components/ui';
 import { api, fmtDate, fmtShort } from '@/lib/client';
+import { DemoBar } from '@/components/DemoBar';
 import { PeriodPicker, initialPeriod, monthLabels, monthPeriod, type Period } from '@/components/PeriodPicker';
 import type { Claim, Fund } from '@/lib/types';
 
@@ -39,7 +40,7 @@ export default function Dashboard() {
       </div>
       <div className="card card-pad"><PeriodPicker value={period} onChange={setPeriod} /></div>
       {error && <div className="alert error">{error}</div>}
-      {data && user.role === 'admin' && !data.years.length && !Object.keys(data.status).length && <DemoPrompt />}
+      <DemoBar />
       {!data ? <Loading /> : (
         <>
           <div className="grid kpis">
@@ -131,27 +132,6 @@ export default function Dashboard() {
           </div>
         </>
       )}
-    </div>
-  );
-}
-
-/** First run on a new site: offer the demo data right on the dashboard (admins only). */
-function DemoPrompt() {
-  const { toast } = useApp();
-  const [busy, setBusy] = useState(false);
-  const load = async () => {
-    setBusy(true);
-    try { await api('demo', { body: { action: 'load' } }); toast('Demo data loaded'); setTimeout(() => window.location.reload(), 700); }
-    catch (e) { toast((e as Error).message); setBusy(false); }
-  };
-  return (
-    <div className="card card-pad row wrap between" style={{ borderColor: 'var(--primary)' }}>
-      <div className="grow" style={{ minWidth: 220 }}>
-        <div className="eyebrow">Getting started</div>
-        <div style={{ fontWeight: 700, marginTop: 6 }}>No claims yet. Want to try the system with sample data?</div>
-        <div className="small muted">Loads a year of demo claims, people and petty cash. Remove it any time in Settings → Demo data; real records are never touched.</div>
-      </div>
-      <button className="btn primary" onClick={load} disabled={busy}>{busy ? 'Loading…' : 'Load demo data'}</button>
     </div>
   );
 }

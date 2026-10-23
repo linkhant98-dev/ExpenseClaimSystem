@@ -157,11 +157,12 @@ function receiptPdf(merchant: string, no: string, day: string, lines: [string, n
 /* ---------- status / counts ---------- */
 export async function demoStatus() {
   const r = await one<Row>(`SELECT (SELECT count(*) FROM users WHERE demo)::int AS people,
-      (SELECT count(*) FROM claims c JOIN users u ON u.id = c.user_id WHERE u.demo)::int AS claims,
+      (SELECT count(*) FROM claims c JOIN users u ON u.id = c.user_id WHERE u.demo AND c.kind = 'claim')::int AS claims,
+      (SELECT count(*) FROM claims c JOIN users u ON u.id = c.user_id WHERE u.demo AND c.kind = 'advance')::int AS advances,
       (SELECT count(*) FROM petty_funds WHERE demo)::int AS funds,
       (SELECT count(*) FROM claims c JOIN users u ON u.id = c.user_id WHERE NOT u.demo)::int AS real_claims,
       (SELECT count(*) FROM users WHERE NOT demo AND active)::int AS real_people`);
-  return { loaded: r!.people > 0, people: r!.people, claims: r!.claims, funds: r!.funds, realClaims: r!.real_claims, realPeople: r!.real_people, password: DEMO_PASSWORD };
+  return { loaded: r!.people > 0, people: r!.people, claims: r!.claims, advances: r!.advances, funds: r!.funds, realClaims: r!.real_claims, realPeople: r!.real_people, password: DEMO_PASSWORD };
 }
 
 /** Deletes everything flagged demo (and the claims of demo people). Real records are kept. */

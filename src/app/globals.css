@@ -367,3 +367,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 .sig-box { display: grid; place-items: center; height: 96px; border: 1px dashed var(--border); border-radius: 10px; background: #fff; }
 .sig-box img { max-height: 80px; max-width: 90%; }
 .sig-pad { width: 100%; max-width: 520px; height: 170px; border: 1px dashed var(--primary); border-radius: 10px; background: #fff; touch-action: none; cursor: crosshair; }
+
+/* Demo data strip (Dashboard, Reports) */
+.demo-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px dashed var(--amber); background: var(--amber-soft); border-radius: var(--radius); }
+.demo-bar .btn.ghost svg { transform: rotate(180deg); }

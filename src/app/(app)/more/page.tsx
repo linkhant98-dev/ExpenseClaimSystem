@@ -11,6 +11,7 @@ export default function More() {
     { href: '/petty-cash', label: 'Petty cash', icon: 'wallet', sub: 'Funds, top-ups and ledger' },
     { href: '/reports', label: 'Reports', icon: 'chart', sub: 'Totals per month and year, Excel and receipts' },
     ...(canApproveAny(user) ? [{ href: '/approvals', label: 'Approvals', icon: 'inbox', sub: 'Claims waiting for you' }] : []),
+    ...(user.role === 'admin' ? [{ href: '/demo', label: 'Demo data', icon: 'file', sub: 'Load, reset or remove sample data' }] : []),
     ...(canSettings(user) ? [{ href: '/settings', label: 'Settings', icon: 'gear', sub: 'People, roles, categories, alerts' }] : []),
     { href: '/profile', label: 'Profile', icon: 'user', sub: 'Telegram, email, password' },
   ];
