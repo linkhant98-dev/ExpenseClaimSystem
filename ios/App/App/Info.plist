@@ -2,18 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CAPACITOR_DEBUG</key>
+	<key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
-	<key>NSFaceIDUsageDescription</key>
-	<string>Use Face ID to unlock Expense Claims.</string>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
-	<key>NSCameraUsageDescription</key>
-	<string>Take photos of receipts for your expense claims.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Attach receipt photos to your expense claims.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Save downloaded expense records to your photos.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
@@ -32,10 +22,18 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>UILaunchStoryboardName</key>
-	<string>LaunchScreen</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos of receipts for your expense claims.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use Face ID to unlock Expense Claims.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save downloaded expense records to your photos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Attach receipt photos to your expense claims.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -55,6 +53,8 @@
 			</array>
 		</dict>
 	</dict>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
 	<key>UIRequiredDeviceCapabilities</key>
