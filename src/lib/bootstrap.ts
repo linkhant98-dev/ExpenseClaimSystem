@@ -70,9 +70,13 @@ async function init() {
       const patch: Record<string, unknown> = { flowVersion: 2 };
       if (!s.claimNoFormat || s.claimNoFormat === 'EC-{YYYY}-{SEQ5}') patch.claimNoFormat = 'EC-{YYYY}-{MM}-{SEQ3}';
       if (!s.advanceNoFormat || s.advanceNoFormat === 'CA-{YYYY}-{SEQ5}') patch.advanceNoFormat = 'CA-{YYYY}-{MM}-{SEQ3}';
-      if (Array.isArray(s.voucherSigners) && !s.voucherSigners.some((x) => x.who === 'claimant')) patch.voucherSigners = [{ label: 'Claimed by', who: 'claimant' }, ...s.voucherSigners];
       if (Array.isArray(s.settleSigners)) patch.settleSigners = s.settleSigners.map((x) => (x.label === 'Executive Director' && x.who === 'level3' ? { ...x, who: 'level2' } : x.label === 'Chief Accountant' && x.who === 'level2' ? { ...x, who: 'level3' } : x));
       await saveSettings(patch, db);
+    }
+    // v3: the claimant has fixed Name / Signature fields on the voucher, so the "Claimed by" place v2 added is dropped.
+    if ((s.flowVersion ?? 1) < 3) {
+      const now = await getSettings(db);
+      await saveSettings({ flowVersion: 3, voucherSigners: now.voucherSigners.filter((x) => !(x.who === 'claimant' && x.label === 'Claimed by')) }, db);
     }
     if ((s.permsVersion ?? 1) < 3) {
       // Project master: whoever manages categories (finance) also manages projects.

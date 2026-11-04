@@ -10,7 +10,8 @@ import { HttpError } from './http';
 type Row = Record<string, any>;
 
 export type StageKind = 'user' | 'role' | 'team';
-export interface Stage { kind: StageKind; userId?: string; roleKey?: string; label: string }
+/** selfOk: nobody but the requester can approve this level, and the company allows them to (Settings → Approval workflow). */
+export interface Stage { kind: StageKind; userId?: string; roleKey?: string; label: string; selfOk?: boolean }
 export type Flow = 'claim' | 'advance';
 export type AppliesTo = Flow | 'all';
 export interface Rule { id: string; minAmount: number; kind: StageKind; roleKey: string | null; userId: string | null; label: string; who: string; appliesTo: AppliesTo }
@@ -81,10 +82,22 @@ export async function stagePeople(s: Stage, claimantId: string): Promise<string[
   return rows.map((r) => r.id as string).filter((id) => id !== claimantId);
 }
 
-/** Levels nobody else could approve (a role with no other members, an empty approval team), so the claim would never move. */
-export async function stuckStages(stages: Stage[], claimantId: string) {
+/** Could this person approve the level if it were not their own request? */
+const fitsStage = (s: Stage, u: { id: string; role: string; permissions: string[] }) =>
+  u.role === 'admin' || u.permissions.includes('claim.approve_any') || (s.kind === 'user' && s.userId === u.id)
+  || (s.kind === 'role' && s.roleKey === u.role) || (s.kind === 'team' && u.permissions.includes('claim.approve_final'));
+
+/** Levels nobody else can approve (a role with no other members, an empty approval team). When the company allows it and the
+   requester could approve that level, the requester may approve it (marked selfOk); otherwise the level is stuck and the
+   request would never move. */
+export async function stuckStages(stages: Stage[], claimant: { id: string; role: string; permissions: string[] }, allowSelf: boolean) {
   const out: { level: number; stage: Stage }[] = [];
-  for (const [i, s] of stages.entries()) if (!(await stagePeople(s, claimantId)).length) out.push({ level: i + 1, stage: s });
+  for (const [i, s] of stages.entries()) {
+    delete s.selfOk;
+    if ((await stagePeople(s, claimant.id)).length) continue;
+    if (allowSelf && fitsStage(s, claimant)) s.selfOk = true;
+    else out.push({ level: i + 1, stage: s });
+  }
   return out;
 }
 
