@@ -136,6 +136,7 @@ export function Letterhead() {
           <label className="row small"><input type="checkbox" checked={s.voucherSignatures} onChange={(e) => set({ voucherSignatures: e.target.checked })} style={{ width: 18, height: 18 }} /> Print signature images (from each person&apos;s Profile)</label>
           <div className="field">Signatures (left to right)
             <SignerList value={s.voucherSigners} onChange={(v) => set({ voucherSigners: v })} max={5} />
+            <div className="tiny muted" style={{ marginTop: 6 }}><b>Claimant Name</b> and <b>Claimant Signature</b> are always printed next to the total, with the claimant&apos;s signature from their Profile.</div>
           </div>
         </div>
       </div>

@@ -40,6 +40,8 @@ export interface Settings {
   catsVersion: number;
   /** Internal: 2 = cash advances have their own approval route, monthly numbering, claimant on the voucher. */
   flowVersion: number;
+  /** When nobody but the requester can approve a level, let the requester approve it (logged in the history). */
+  selfApproveWhenAlone: boolean;
   /** Letterhead on printed forms (vouchers, claim forms). */
   lhCompany: string;
   lhAddress: string;
@@ -89,7 +91,7 @@ export interface Claim {
   paidAt: string | null; paidByName: string; payMethod: PayMethod | null; payRef: string; fundId: string | null; fundName: string;
   level1ByName: string; level1At: string | null; decidedById: string | null; level1ById: string | null;
   /** Approval levels fixed at submission, the current one (0-based), and who it waits for. */
-  stages: { kind: 'user' | 'role' | 'team'; userId?: string; roleKey?: string; label: string }[]; stage: number;
+  stages: { kind: 'user' | 'role' | 'team'; userId?: string; roleKey?: string; label: string; selfOk?: boolean }[]; stage: number;
   approverRole: string | null; approverRoleName: string; approvedBy: string[]; payMethodName: string;
   approvals?: { stage: number; label: string; userName: string; note: string; at: string }[];
   settlement?: { id: string; claimNo: string; status: ClaimStatus; total: number; payAmount: number | null };

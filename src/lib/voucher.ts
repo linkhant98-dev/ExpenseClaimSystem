@@ -112,7 +112,9 @@ class Builder {
       return y - rowH - 3;
     };
 
-    const bottomReserve = M + signH + rowH + 6;
+    // Claimant Name and Claimant Signature, always printed beside the total.
+    const claimantH = small ? 46 : 60;
+    const bottomReserve = M + signH + rowH + 6 + claimantH;
     const lines = [...v.lines];
     let first = true;
     while (first || lines.length) {
@@ -144,11 +146,34 @@ class Builder {
       const ty = y - rowH + (rowH - fs) / 2;
       text(page, 'Total Amount', (tx + xs[3]) / 2, ty, { align: 'center', maxW: xs[3] - tx - 6 });
       text(page, this.money(v.total), xs[4] - 8, ty, { align: 'right', f: bold });
-      // Signatures across the bottom
-      const n = s.voucherSigners.length;
+      // Claimant Name / Claimant Signature (left of the total)
+      {
+        const cw = tx - M - 16, lab = fs + 0.5;
+        const field = (label: string, yy: number) => {
+          text(page, label, M + 2, yy, { size: lab });
+          const lx = M + 2 + font.widthOfTextAtSize(label, lab) + 6;
+          page.drawLine({ start: { x: lx, y: yy - 2.5 }, end: { x: M + cw, y: yy - 2.5 }, thickness: 0.7, color: BLACK });
+          return lx;
+        };
+        const c = v.signers.claimant;
+        const ny = y - fs - 6;
+        const nx = field('Claimant Name:', ny);
+        if (c?.name) text(page, c.name, nx + 4, ny + 1, { size: fs, f: bold, maxW: M + cw - nx - 8 });
+        const sy = ny - (small ? 30 : 40);
+        const sx = field('Claimant Signature:', sy);
+        const img = s.voucherSignatures && c?.userId ? this.sigs.get(c.userId) : undefined;
+        if (img) {
+          const sc = Math.min((M + cw - sx - 10) / img.width, (small ? 24 : 32) / img.height, 1);
+          page.drawImage(img, { x: sx + 6, y: sy - 1, width: img.width * sc, height: img.height * sc });
+        }
+        if (c?.date) text(page, this.day(c.date), M + cw, sy - fs - 1, { size: fs - 2.5, align: 'right', color: MUTED });
+      }
+      // Signatures across the bottom (the claimant has their own fields above)
+      const signers = s.voucherSigners.filter((x) => x.who !== 'claimant');
+      const n = signers.length;
       if (n) {
-        const slot = tw / n, ly = Math.max(M + (small ? 10 : 18), y - rowH - 3 - signH - (small ? 4 : 30));
-        s.voucherSigners.forEach((sg, i) => {
+        const slot = tw / n, ly = Math.max(M + (small ? 10 : 18), Math.min(y - rowH - 3, y - claimantH) - signH - (small ? 4 : 30));
+        signers.forEach((sg, i) => {
           const cx = M + slot * i + slot / 2, who = sg.who !== 'none' ? v.signers[sg.who] : undefined;
           const img = s.voucherSignatures && who?.userId ? this.sigs.get(who.userId) : undefined;
           if (img) {
@@ -213,6 +238,6 @@ export async function sampleVoucherPdf(user: PublicUser) {
       { particular: 'Coffee mix and sugar for office', qty: '2', amount: 36000 },
       { particular: 'Printer toner', qty: '1', amount: 93500 },
     ],
-    signers: { cashier: { userId: user.id, name: user.name, date: new Date().toISOString() } },
+    signers: { claimant: { userId: user.id, name: user.name, date: new Date().toISOString() }, cashier: { userId: user.id, name: user.name, date: new Date().toISOString() } },
   }]);
 }

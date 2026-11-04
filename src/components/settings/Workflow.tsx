@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Icon, Loading, Modal, useApp, useLoad } from '../ui';
 import { api } from '@/lib/client';
 import type { RoleDef } from '@/lib/perms';
@@ -28,6 +29,8 @@ export function Workflow() {
         {(['claim', 'advance'] as Flow[]).map((f) => <Route key={f} flow={f} rules={rulesFor(f)} onEdit={(rule) => setEdit({ rule, flow: f })} />)}
       </div>
 
+      <SelfApproval />
+
       <div className="card card-pad stack-sm">
         <h2>Try it</h2>
         <div className="row wrap"><span className="small">An amount of</span><input className="input num" style={{ maxWidth: 160 }} inputMode="decimal" value={example} onChange={(e) => setExample(e.target.value.replace(/[^\d.]/g, ''))} /><span className="small">{settings.currency} goes to:</span></div>
@@ -42,6 +45,27 @@ export function Workflow() {
       </div>
 
       {edit && <RuleDialog rule={edit.rule} flow={edit.flow} onClose={() => setEdit(null)} onSaved={(rules) => { setData({ rules }); setEdit(null); }} />}
+    </div>
+  );
+}
+
+/** When nobody but the requester can approve a level (e.g. the only admin), may they approve it themselves? */
+function SelfApproval() {
+  const { settings, toast } = useApp();
+  const router = useRouter();
+  const [on, setOn] = useState(settings.selfApproveWhenAlone !== false);
+  const save = async (v: boolean) => {
+    setOn(v);
+    try { await api('settings', { method: 'PUT', body: { selfApproveWhenAlone: v } }); toast('Saved'); router.refresh(); }
+    catch (e) { setOn(!v); toast((e as Error).message); }
+  };
+  return (
+    <div className="card card-pad stack-sm">
+      <label className="row" style={{ alignItems: 'flex-start', gap: 10 }}>
+        <input type="checkbox" checked={on} onChange={(e) => save(e.target.checked)} style={{ width: 18, height: 18, marginTop: 2 }} />
+        <span><b>Let people approve their own request when no one else can</b>
+          <span className="small muted" style={{ display: 'block' }}>For example a small team where the admin is the only approver. Only the level nobody else can approve; the history records &ldquo;own request&rdquo;. Switch it off once there are other approvers: requests that nobody else can approve are then refused at submit, with the reason.</span></span>
+      </label>
     </div>
   );
 }
