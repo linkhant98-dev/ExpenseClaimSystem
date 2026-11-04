@@ -38,7 +38,12 @@ export default function ClaimPage() {
     try {
       const r = await api<{ claim: Claim; actions: Actions }>(`claims/${id}/action`, { body: { action, ...extra } });
       setData(r); setDialog(''); toast(msg);
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    } catch (e) {
+      // The buttons sit at the bottom of the page: show why it did not work there and at the top, not only up here.
+      const m = (e as Error).message;
+      setErr(m); toast(m);
+      if (!dialog) window.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally { setBusy(false); }
   };
   const upload = async (files: File[]) => {
     setUploading(true); setErr('');
@@ -166,6 +171,10 @@ export default function ClaimPage() {
         </div>
       </div>
 
+      {err && !dialog && anyAction && <div className="alert error" role="alert">{err}</div>}
+      {c.status === 'submitted' && c.userId === user.id && c.stages[c.stage]?.selfOk && a.approve && (
+        <div className="alert warn small">This is your own request. Nobody else can approve this level ({c.stages[c.stage].label}), so you can approve it yourself; the history will show it. An admin can switch this off in Settings → Approval workflow.</div>
+      )}
       {anyAction && (
         <div className="action-bar sticky">
           {a.approve && <button className="btn success" onClick={() => setDialog('approve')} disabled={busy}><Icon name="check" /> Approve</button>}
