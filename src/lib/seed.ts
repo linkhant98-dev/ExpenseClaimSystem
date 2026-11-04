@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS: Settings = {
   permsVersion: 1,
   catsVersion: 1,
   flowVersion: 1,
+  selfApproveWhenAlone: true,
   lhCompany: 'SUNFIX CONSULTING MYANMAR Co., Ltd.',
   lhAddress: 'Dagon Center 2, Unit (B), 8(B), Pyay Road, Sanchaung\nTownship, Yangon, Myanmar.',
   lhPhone: '09-773103701',
@@ -27,7 +28,8 @@ export const DEFAULT_SETTINGS: Settings = {
   lhColor: '#00b140',
   lhLogoVersion: 0,
   voucherTitle: 'DEBIT VOUCHER',
-  voucherSigners: [{ label: 'Claimed by', who: 'claimant' }, { label: 'Cashier', who: 'cashier' }, { label: 'Chief Accountant', who: 'approver' }, { label: 'Manager', who: 'final' }],
+  // The claimant's name and signature have their own fields on the voucher (see voucher.ts).
+  voucherSigners: [{ label: 'Cashier', who: 'cashier' }, { label: 'Chief Accountant', who: 'approver' }, { label: 'Manager', who: 'final' }],
   voucherSignatures: true,
   voucherQty: true,
   voucherPaper: 'A5',

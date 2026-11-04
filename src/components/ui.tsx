@@ -76,7 +76,8 @@ export const useApp = () => useContext(Ctx)!;
 export function AppProvider({ user: u0, settings, children }: { user: PublicUser; settings: Settings; children: ReactNode }) {
   const [user, setUser] = useState(u0);
   const [msg, setMsg] = useState('');
-  const toast = useCallback((m: string) => { setMsg(m); setTimeout(() => setMsg((x) => (x === m ? '' : x)), 3200); }, []);
+  // Longer messages (errors) stay up longer so they can be read.
+  const toast = useCallback((m: string) => { setMsg(m); setTimeout(() => setMsg((x) => (x === m ? '' : x)), Math.max(3200, m.length * 70)); }, []);
   const money = useCallback((n: number) => fmtMoney(n, settings.currency), [settings.currency]);
   const can = useCallback((p: Perm) => user.permissions.includes(p), [user.permissions]);
   const refreshUser = useCallback(async () => {

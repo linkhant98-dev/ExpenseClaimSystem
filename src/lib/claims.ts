@@ -57,8 +57,9 @@ const keepsCashLine = (u: PublicUser, c: Claim) => c.source === 'cashbook' && (c
 const waitingFor = (u: PublicUser, c: Claim) =>
   c.approverId === u.id || (!!c.approverRole && c.approverRole === u.role) || (c.approverId === null && !c.approverRole && can(u, 'claim.approve_final'));
 export const canEdit = (u: PublicUser, c: Claim) => c.userId === u.id && (c.status === 'draft' || c.status === 'rejected');
+/** Nobody approves their own request, except a level marked selfOk at submit (no one else could approve it, and Settings allow it). */
 export const canApprove = (u: PublicUser, c: Claim) =>
-  c.status === 'submitted' && c.userId !== u.id && (waitingFor(u, c) || can(u, 'claim.approve_any'));
+  c.status === 'submitted' && (c.userId !== u.id ? waitingFor(u, c) || can(u, 'claim.approve_any') : !!c.stages[c.stage]?.selfOk);
 export const canPay = (u: PublicUser, c: Claim) => c.status === 'approved' && can(u, 'claim.pay');
 
 export function actionsFor(u: PublicUser, c: Claim) {
@@ -117,7 +118,7 @@ export async function listClaims(user: PublicUser, f: ListFilter) {
     // Only add the role as a parameter when the query uses it: PostgreSQL rejects parameters it never sees.
     const mine = can(user, 'claim.approve_any') ? 'TRUE'
       : `c.approver_id = ${me} OR c.approver_role = ${v(user.role)}${can(user, 'claim.approve_final') ? ' OR (c.approver_id IS NULL AND c.approver_role IS NULL)' : ''}`;
-    where.push(`c.status = 'submitted' AND c.user_id <> ${me} AND (${mine})`);
+    where.push(`c.status = 'submitted' AND (c.user_id <> ${me} OR (c.stages -> c.stage ->> 'selfOk') = 'true') AND (${mine} OR (c.user_id = ${me} AND (c.stages -> c.stage ->> 'selfOk') = 'true'))`);
   } else if (!can(user, 'claim.view_all') && !can(user, 'claim.approve_any')) {
     // Same rule as canView.
     const me = v(user.id), role = v(user.role);
@@ -275,7 +276,7 @@ export async function submitClaim(user: PublicUser, id: string) {
     const flow = c.kind === 'advance' || c.advanceId ? 'advance' : 'claim';
     const stages = await buildStages(db, user.id, first && first !== user.id ? first : null, c.total, flow);
     // Refuse a submit that could never be approved, rather than leave it waiting where nobody sees it.
-    const stuck = await stuckStages(stages, user.id);
+    const stuck = await stuckStages(stages, user, (await getSettings(db)).selfApproveWhenAlone !== false);
     if (stuck.length) {
       const { level, stage } = stuck[0];
       const what = c.kind === 'advance' ? 'advance' : 'claim';
@@ -310,10 +311,10 @@ export async function approveClaim(user: PublicUser, id: string, note: string) {
     if (next) {
       const col = stageColumns(next);
       await q(`UPDATE claims SET stage = stage + 1, approver_id = $2, approver_role = $3, updated_at = now() WHERE id = $1`, [id, col.approverId, col.approverRole], db);
-      await addEvent(db, id, user, `Approved (level ${c.stage + 1} of ${stages.length}) — sent to ${next.label}`, note);
+      await addEvent(db, id, user, `Approved (level ${c.stage + 1} of ${stages.length})${c.userId === user.id ? ' — own request, no one else could approve this level' : ''} — sent to ${next.label}`, note);
     } else {
       await q(`UPDATE claims SET status = 'approved', decided_at = now(), decided_by = $2, decision_note = $3, updated_at = now() WHERE id = $1`, [id, user.id, note], db);
-      await addEvent(db, id, user, stages.length > 1 ? `Approved (final, level ${stages.length})` : 'Approved', note);
+      await addEvent(db, id, user, `${stages.length > 1 ? `Approved (final, level ${stages.length})` : 'Approved'}${c.userId === user.id ? ' — own request, no one else could approve this level' : ''}`, note);
     }
     return { claim: await getClaim(id, db), next };
   });
