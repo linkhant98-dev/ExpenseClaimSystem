@@ -226,10 +226,10 @@ async function loadDemo(db: PoolClient) {
   }
 
   // Approval workflow: Finance check from 500,000; Director from 2,000,000 (only if no rules exist yet)
-  const rules = await one<{ n: number }>('SELECT count(*)::int AS n FROM approval_rules', [], db);
+  const rules = await one<{ n: number }>(`SELECT count(*)::int AS n FROM approval_rules WHERE applies_to IN ('claim','all')`, [], db);
   if (!rules!.n) {
-    await q(`INSERT INTO approval_rules (min_amount, approver_type, label, demo) VALUES (500000, 'team', 'Finance check', true)`, [], db);
-    await q(`INSERT INTO approval_rules (min_amount, approver_type, user_id, label, demo) VALUES (2000000, 'user', $1, 'Director approval', true)`, [ids.khin], db);
+    await q(`INSERT INTO approval_rules (min_amount, approver_type, label, applies_to, demo) VALUES (500000, 'team', 'Finance check', 'claim', true)`, [], db);
+    await q(`INSERT INTO approval_rules (min_amount, approver_type, user_id, label, applies_to, demo) VALUES (2000000, 'user', $1, 'Director approval', 'claim', true)`, [ids.khin], db);
   }
 
   // Petty cash funds
@@ -390,7 +390,7 @@ async function loadDemo(db: PoolClient) {
     { who: 'zaw', daysAgo: 2, title: 'Advance – generator spare parts', amount: 750000, lines: [['Fuel filter', 4, 180000], ['Starter motor', 1, 420000], ['Fan belts', 1, 150000]], state: 'approved' },
   ];
   const stagesThrough = async (id: string, owner: string, approver: string | null, total: number, submitted: Date, upto: number) => {
-    const st = await buildStages(db, ids[owner], approver, total);
+    const st = await buildStages(db, ids[owner], approver, total, 'advance');
     let tt = submitted.getTime();
     const n = Math.min(upto, st.length);
     for (let i = 0; i < n; i++) {

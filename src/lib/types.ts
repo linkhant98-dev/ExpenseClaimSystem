@@ -38,6 +38,8 @@ export interface Settings {
   permsVersion: number;
   /** Internal: 2 = categories use the cash-book groups. */
   catsVersion: number;
+  /** Internal: 2 = cash advances have their own approval route, monthly numbering, claimant on the voucher. */
+  flowVersion: number;
   /** Letterhead on printed forms (vouchers, claim forms). */
   lhCompany: string;
   lhAddress: string;

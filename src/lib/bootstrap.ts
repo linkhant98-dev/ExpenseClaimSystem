@@ -54,6 +54,26 @@ async function init() {
       await db.query(`UPDATE roles SET permissions = array_append(permissions, 'advance.request') WHERE 'claim.create' = ANY(permissions) AND NOT 'advance.request' = ANY(permissions)`);
       await saveSettings({ permsVersion: 2 }, db);
     }
+    // v2 of the workflow (Nov 2026): cash advances get their own approval route (Manager → Director → Chief Accountant,
+    // then the Cashier pays); existing levels stay on expense claims. Numbers become monthly (EC-2026-11-001) unless the
+    // company had chosen its own format. The voucher gets a "Claimed by" place for the claimant's signature.
+    if ((s.flowVersion ?? 1) < 2) {
+      await db.query(`UPDATE roles SET system = true WHERE key = 'director'`);
+      await db.query(`ALTER TABLE roles ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false`);
+      await db.query(`UPDATE roles SET demo = false WHERE key = 'director'`);
+      await db.query(`UPDATE approval_rules SET applies_to = 'claim' WHERE applies_to = 'all'`);
+      const { rows: [a] } = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM approval_rules WHERE applies_to IN ('advance','all')`);
+      if (a.n === 0) {
+        await db.query(`INSERT INTO approval_rules (min_amount, approver_type, role_key, label, applies_to, created_at) VALUES (0, 'role', 'director', 'Director approval', 'advance', now())`);
+        await db.query(`INSERT INTO approval_rules (min_amount, approver_type, role_key, label, applies_to, created_at) VALUES (0, 'role', 'finance', 'Chief Accountant (CA)', 'advance', now() + interval '1 second')`);
+      }
+      const patch: Record<string, unknown> = { flowVersion: 2 };
+      if (!s.claimNoFormat || s.claimNoFormat === 'EC-{YYYY}-{SEQ5}') patch.claimNoFormat = 'EC-{YYYY}-{MM}-{SEQ3}';
+      if (!s.advanceNoFormat || s.advanceNoFormat === 'CA-{YYYY}-{SEQ5}') patch.advanceNoFormat = 'CA-{YYYY}-{MM}-{SEQ3}';
+      if (Array.isArray(s.voucherSigners) && !s.voucherSigners.some((x) => x.who === 'claimant')) patch.voucherSigners = [{ label: 'Claimed by', who: 'claimant' }, ...s.voucherSigners];
+      if (Array.isArray(s.settleSigners)) patch.settleSigners = s.settleSigners.map((x) => (x.label === 'Executive Director' && x.who === 'level3' ? { ...x, who: 'level2' } : x.label === 'Chief Accountant' && x.who === 'level2' ? { ...x, who: 'level3' } : x));
+      await saveSettings(patch, db);
+    }
     if ((s.permsVersion ?? 1) < 3) {
       // Project master: whoever manages categories (finance) also manages projects.
       await db.query(`UPDATE roles SET permissions = array_append(permissions, 'project.manage') WHERE 'category.manage' = ANY(permissions) AND NOT 'project.manage' = ANY(permissions)`);
