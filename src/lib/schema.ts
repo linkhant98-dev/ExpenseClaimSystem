@@ -301,4 +301,12 @@ UPDATE projects SET status = 'closed' WHERE NOT active AND status = 'active';
 ALTER TABLE claims ADD COLUMN IF NOT EXISTS project_id uuid REFERENCES projects(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS claims_project ON claims(project_id);
 CREATE INDEX IF NOT EXISTS claim_items_project ON claim_items(project_id);
+
+-- Approval rules apply to expense claims, to cash advances (and the claims that settle them), or to both.
+ALTER TABLE approval_rules ADD COLUMN IF NOT EXISTS applies_to text NOT NULL DEFAULT 'all';
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'approval_rules_applies_check') THEN
+    ALTER TABLE approval_rules ADD CONSTRAINT approval_rules_applies_check CHECK (applies_to IN ('all','claim','advance'));
+  END IF;
+END $$;
 `;

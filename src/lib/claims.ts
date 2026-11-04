@@ -5,7 +5,7 @@ import { HttpError, can, need } from './http';
 import { appUrl, notify, RECIPIENT_COLS, toRecipient, type Recipient } from './notify';
 import { getSettings, todayIn } from './settings';
 import { fundBalance, lowBalanceAlert } from './petty';
-import { buildStages, stageColumns, stagePeople, type Stage } from './approvals';
+import { buildStages, stageColumns, stagePeople, stuckStages, type Stage } from './approvals';
 import { nextClaimNo, payMethod } from './lists';
 import type { Claim, ClaimItem, PublicUser } from './types';
 import { checkProject } from './projects';
@@ -104,12 +104,14 @@ export async function getClaimFull(id: string, user: PublicUser) {
   return { claim: c, actions: actionsFor(user, c) };
 }
 
-export interface ListFilter { scope: 'mine' | 'approvals' | 'all'; kind?: 'claim' | 'advance'; status?: string; year?: number; month?: number; search?: string; userId?: string; limit?: number }
+export interface ListFilter { scope: 'mine' | 'approvals' | 'waiting' | 'all'; kind?: 'claim' | 'advance'; status?: string; year?: number; month?: number; search?: string; userId?: string; limit?: number }
 export async function listClaims(user: PublicUser, f: ListFilter) {
   const where: string[] = [], p: unknown[] = [];
   /** Adds a parameter and returns its placeholder. */
   const v = (x: unknown) => { p.push(x); return `$${p.length}`; };
   if (f.scope === 'mine') where.push(`c.user_id = ${v(user.id)}`);
+  // My own claims and advances still waiting for someone else's approval.
+  else if (f.scope === 'waiting') where.push(`c.user_id = ${v(user.id)} AND c.status = 'submitted'`);
   else if (f.scope === 'approvals') {
     const me = v(user.id);
     // Only add the role as a parameter when the query uses it: PostgreSQL rejects parameters it never sees.
@@ -269,7 +271,19 @@ export async function submitClaim(user: PublicUser, id: string) {
     if (!c.itemCount || c.total <= 0) throw new HttpError(400, 'no_items', 'Add at least one expense item first.');
     // The levels are fixed now. No approver picked = the approval team; after a rejection it goes back to the first level.
     const first = c.approverId ?? c.stages[0]?.userId ?? c.level1ById;
-    const stages = await buildStages(db, user.id, first && first !== user.id ? first : null, c.total);
+    // Cash advances, and the claims that settle them, follow the cash advance approval route.
+    const flow = c.kind === 'advance' || c.advanceId ? 'advance' : 'claim';
+    const stages = await buildStages(db, user.id, first && first !== user.id ? first : null, c.total, flow);
+    // Refuse a submit that could never be approved, rather than leave it waiting where nobody sees it.
+    const stuck = await stuckStages(stages, user.id);
+    if (stuck.length) {
+      const { level, stage } = stuck[0];
+      const what = c.kind === 'advance' ? 'advance' : 'claim';
+      const fix = stage.kind === 'role'
+        ? `Nobody else has that role yet: ask an admin to give it to someone in Settings → People.`
+        : `Nobody else is in the approval team: pick an approver on the ${what}, or ask an admin to give another person a role with "Team approvals & final approval" (e.g. Finance).`;
+      throw new HttpError(409, 'no_approver', `This ${what} cannot be submitted yet: there is no one (other than you) to approve level ${level}, ${stage.label}. ${fix}`);
+    }
     const col = stageColumns(stages[0]);
     await q(`UPDATE claims SET status = 'submitted', submitted_at = now(), stages = $2, stage = 0, approver_id = $3, approver_role = $4,
                decided_at = NULL, decided_by = NULL, decision_note = '', level1_by = NULL, level1_at = NULL, updated_at = now() WHERE id = $1`,
