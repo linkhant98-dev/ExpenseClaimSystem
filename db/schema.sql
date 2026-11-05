@@ -311,3 +311,7 @@ DO $$ BEGIN
     ALTER TABLE approval_rules ADD CONSTRAINT approval_rules_applies_check CHECK (applies_to IN ('all','claim','advance'));
   END IF;
 END $$;
+
+-- Admin password resets requested with the ADMIN_RESET_PASSWORD environment variable (a fingerprint per value, so each
+-- value is applied once and does not overwrite a password changed afterwards).
+CREATE TABLE IF NOT EXISTS admin_resets (fingerprint text PRIMARY KEY, username text NOT NULL, at timestamptz NOT NULL DEFAULT now());
