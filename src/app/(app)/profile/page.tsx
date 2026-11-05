@@ -7,6 +7,7 @@ import { SignatureCard } from '@/components/SignaturePad';
 import { api } from '@/lib/client';
 import { biometry, forgetPushToken, isNative, lockEnabled, setLockEnabled, verifyBiometric, type Biometry } from '@/lib/native';
 import type { PublicUser } from '@/lib/types';
+import { AboutApp } from '@/components/VersionTag';
 
 export default function Profile() {
   const { user, setUser, toast, settings } = useApp();
@@ -123,6 +124,7 @@ export default function Profile() {
           </div>
         </div>
       </div>
+      <AboutApp />
       {deleting && <DeleteAccount onClose={() => setDeleting(false)} />}
     </div>
   );

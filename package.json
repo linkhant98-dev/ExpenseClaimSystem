@@ -1,6 +1,6 @@
 {
   "name": "expense-claim",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Expense Claims mobile apps (Capacitor shell around the live web app). Native projects: mobile-IOS and mobile-Andriod branches.",
   "scripts": {
