@@ -40,6 +40,7 @@ export function navItems(user: PublicUser, flags: NavFlags) {
     ...(canPetty(user, flags) ? [{ href: '/petty-cash', label: 'Petty cash', icon: 'wallet' }] : []),
     ...(canProjects(user, flags) ? [{ href: '/projects', label: 'Projects', icon: 'folder' }] : []),
     { href: '/reports', label: 'Reports', icon: 'chart' },
+    { href: '/insights', label: 'Insights', icon: 'trend' },
     ...(user.role === 'admin' ? [{ href: '/demo', label: 'Demo data', icon: 'file' }] : []),
     ...(canSettings(user) ? [{ href: '/settings', label: 'Settings', icon: 'gear' }] : []),
     { href: '/profile', label: 'Profile', icon: 'user' },
