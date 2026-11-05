@@ -13,6 +13,7 @@ export default function More() {
     { href: '/petty-cash', label: 'Petty cash', icon: 'wallet', sub: 'Funds, top-ups and ledger' },
     ...(canProjects(user, flags) ? [{ href: '/projects', label: 'Projects', icon: 'folder', sub: 'Budgets, spending and advances per project' }] : []),
     { href: '/reports', label: 'Reports', icon: 'chart', sub: 'Totals per month and year, Excel and receipts' },
+    { href: '/insights', label: 'Insights', icon: 'trend', sub: 'Trends, approval speed, budgets forecast, things to check' },
     ...(canApproveAny(user) ? [{ href: '/approvals', label: 'Approvals', icon: 'inbox', sub: 'Claims waiting for you' }] : []),
     ...(user.role === 'admin' ? [{ href: '/demo', label: 'Demo data', icon: 'file', sub: 'Load, reset or remove sample data' }] : []),
     ...(canSettings(user) ? [{ href: '/settings', label: 'Settings', icon: 'gear', sub: 'People, roles, categories, alerts' }] : []),
