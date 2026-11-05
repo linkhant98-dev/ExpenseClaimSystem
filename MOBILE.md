@@ -121,3 +121,16 @@ git checkout mobile && git merge main
 git checkout mobile-IOS && git merge mobile
 git checkout mobile-Andriod && git merge mobile
 ```
+
+## Version numbers
+
+One version for web and apps, taken from `package.json` (`"version"`). The web app shows it with the build commit in the side menu, on the sign-in page and on More (e.g. `v1.0.0 · 44d9bdc`); inside the iOS / Android app it also shows `App 1.0.0`.
+
+For a new release:
+1. Raise `version` in `package.json` on `main` (e.g. `1.1.0`), commit, and tag it: `git tag v1.1.0 && git push origin v1.1.0`.
+2. Merge `main` into `mobile`, then `mobile` into `mobile-IOS` and `mobile-Andriod`.
+3. iOS: set `MARKETING_VERSION` to the same version and raise `CURRENT_PROJECT_VERSION` (build number) in Xcode → App target → General. Tag `ios-v1.1.0`.
+4. Android: set `versionName` to the same version and raise `versionCode` by 1 in `android/app/build.gradle`. Tag `android-v1.1.0`.
+5. Run `npx cap sync` so the app reports the new version.
+
+The App Store and Google Play need a higher build number (`CURRENT_PROJECT_VERSION` / `versionCode`) for every upload.

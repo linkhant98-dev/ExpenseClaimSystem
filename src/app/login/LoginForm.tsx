@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client';
 import { Icon } from '@/components/ui';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { VersionTag } from '@/components/VersionTag';
 
 const POINTS = [
   ['receipt', 'Claim in seconds', 'Add items and snap receipts from your phone.'],
@@ -101,6 +102,7 @@ export function LoginForm({ company, appName, logo, firstRun }: { company: strin
           <div className="tiny muted" style={{ textAlign: 'center' }}>After 5 wrong passwords the account locks for one minute.</div>
           <div style={{ display: 'flex', justifyContent: 'center' }}><ThemeToggle /></div>
           <div className="auth-links"><a href="/privacy">Privacy Policy</a><a href="/support">Support</a></div>
+          <div style={{ textAlign: 'center', marginTop: 8 }}><VersionTag /></div>
         </form>
       </main>
     </div>

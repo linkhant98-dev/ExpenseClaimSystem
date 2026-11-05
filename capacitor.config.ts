@@ -1,4 +1,5 @@
 import type { CapacitorConfig } from '@capacitor/cli';
+import pkg from './package.json';
 
 /* The iOS and Android apps load the live Vercel site: sign-in, the API and every screen come from there, so each deploy
    updates the apps too (no store re-release needed for normal changes). CAP_SERVER_URL overrides it, e.g.
@@ -9,6 +10,8 @@ const url = process.env.CAP_SERVER_URL || PRODUCTION_URL;
 const config: CapacitorConfig = {
   appId: 'com.company.expenseclaims',
   appName: 'Expense Claims',
+  // The site shows this app version ("App 1.0.0") next to its own; keep it equal to the native version (MOBILE.md).
+  appendUserAgent: `ExpenseClaimsApp/${pkg.version}`,
   webDir: 'cap-shell',
   server: {
     url,
