@@ -8,6 +8,7 @@ import { logoUrl } from '@/lib/theme';
 import { forgetPushToken } from '@/lib/native';
 import { NativeBridge } from './NativeBridge';
 import { ThemeToggle } from './ThemeToggle';
+import { VersionTag } from './VersionTag';
 import type { PublicUser, Settings } from '@/lib/types';
 import type { Perm } from '@/lib/perms';
 
@@ -88,7 +89,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
           ))}
         </nav>
         <div className="spacer" />
-        <div style={{ padding: '0 4px 10px' }}><ThemeToggle /></div>
+        <div className="row between" style={{ padding: '0 4px 10px' }}><ThemeToggle /><VersionTag /></div>
         <div className="me row">
           <div className="avatar">{initials(user.name)}</div>
           <div className="grow"><div className="ellipsis" style={{ fontWeight: 600 }}>{user.name}</div><div className="muted tiny">{user.roleName}</div></div>
