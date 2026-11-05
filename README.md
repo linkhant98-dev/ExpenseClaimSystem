@@ -77,6 +77,18 @@ Then follow `MOBILE.md` on that branch. To bring web changes into the mobile bra
 
 The app is also a **PWA**. On a phone, opening the site and choosing *Add to Home Screen* installs it without the app stores.
 
+## Can't sign in as admin?
+
+`admin` / `admin` only works until the admin changes it (or if `ADMIN_PASSWORD` was set when the site was first set up).
+To reset it on Vercel:
+
+1. Vercel → the project → **Settings → Environment Variables** → add `ADMIN_RESET_PASSWORD` with a new password (6+ characters) for **Production**.
+2. **Deployments** → the latest one → **⋯ → Redeploy**.
+3. Sign in as `admin` with that password, then change it (you are asked to).
+4. Delete `ADMIN_RESET_PASSWORD` in Vercel. Each value only works once, so leaving it does not reset the password again, but it is cleaner gone.
+
+The reset also unlocks the account, re-activates it if it was deactivated, and signs the admin out on every other device.
+
 ## Notes
 
 * Receipts are stored in PostgreSQL, up to 4 MB each (Vercel's request limit). Photos are compressed on the device first, so a typical receipt is 200–400 KB. Neon's free tier (0.5 GB) holds roughly 1,500–2,500 receipts. Upgrade Neon, or move files to Vercel Blob, if you need more.
