@@ -424,3 +424,6 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 .voucher-preview .vp-total span:first-child { width: 14%; font-size: 11px; }
 .voucher-preview .vp-signs { display: flex; justify-content: space-around; margin-top: 34px; text-align: center; }
 @media (max-width: 600px) { .voucher-preview { padding: 14px; font-size: 10px; } .voucher-preview .lh { flex-direction: column; align-items: stretch; } .voucher-preview .lh-logo { flex: none; } }
+
+/* Version badge (side menu, phone top bar, Profile). */
+.version-chip { display: inline-block; font-size: 10.5px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 99px; color: var(--primary); background: var(--primary-soft); border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); white-space: nowrap; font-variant-numeric: tabular-nums; }
