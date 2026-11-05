@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { Icon, useApp } from '@/components/ui';
 import { canApproveAny, canProjects, canSettings, useNavFlags } from '@/components/Shell';
+import { VersionTag } from '@/components/VersionTag';
 
 export default function More() {
   const { user, can } = useApp();
@@ -28,6 +29,7 @@ export default function More() {
           </Link>
         ))}
       </div>
+      <div style={{ textAlign: 'center' }}><VersionTag /></div>
     </div>
   );
 }
