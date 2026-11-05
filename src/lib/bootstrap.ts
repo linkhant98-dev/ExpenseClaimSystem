@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { SCHEMA_SQL } from './schema';
 import { tx } from './db';
@@ -90,5 +91,24 @@ async function init() {
       await db.query(`INSERT INTO users (username, name, role, password_hash, default_pw) VALUES ($1, 'Administrator', 'admin', $2, $3)`,
         [username, await bcrypt.hash(password, 10), password === 'admin']);
     }
+    await adminReset(db);
   });
+}
+
+/* Locked out of the admin account? Set ADMIN_RESET_PASSWORD (6+ characters) in the hosting environment (e.g. Vercel →
+   Settings → Environment Variables) and redeploy: the admin (ADMIN_USERNAME, default "admin") gets that password, is
+   unlocked and re-activated, and must change it after signing in. Each value is applied once; remove the variable after. */
+async function adminReset(db: Parameters<Parameters<typeof tx>[0]>[0]) {
+  const password = process.env.ADMIN_RESET_PASSWORD;
+  if (!password || password.length < 6) return;
+  const username = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
+  const fingerprint = createHash('sha256').update(`expense-claims-admin-reset:${username}:${password}`).digest('hex');
+  const done = await db.query('INSERT INTO admin_resets (fingerprint, username) VALUES ($1, $2) ON CONFLICT (fingerprint) DO NOTHING RETURNING fingerprint', [fingerprint, username]);
+  if (!done.rowCount) return; // this value was applied before
+  const hash = await bcrypt.hash(password, 10);
+  const r = await db.query(`UPDATE users SET password_hash = $2, default_pw = true, failed_count = 0, locked_until = NULL, active = true, role = 'admin' WHERE username = $1`, [username, hash]);
+  if (!r.rowCount) await db.query(`INSERT INTO users (username, name, role, password_hash, default_pw) VALUES ($1, 'Administrator', 'admin', $2, true)`, [username, hash]);
+  // Sign the account out everywhere, so only the person who set the variable gets in with it.
+  await db.query(`DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = $1)`, [username]);
+  console.log(`[admin reset] password reset for "${username}" from ADMIN_RESET_PASSWORD`);
 }
