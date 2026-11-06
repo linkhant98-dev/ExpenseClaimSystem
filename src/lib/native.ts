@@ -16,9 +16,18 @@ const store = {
 
 /* ---------- push notifications ---------- */
 
+/** Android push needs Firebase built into the app (google-services.json). Without it PushNotifications.register() crashes the
+   whole app natively ("Default FirebaseApp is not initialized"), which JavaScript cannot catch. So Android only registers when
+   the app says it has Firebase: capacitor.config.ts adds "ExpenseClaimsFCM/1" to the user agent when the file was there at build time. */
+export const androidHasFirebase = (userAgent: string) => /\bExpenseClaimsFCM\/1\b/.test(userAgent);
+export const pushSupported = () => {
+  const p = nativePlatform();
+  return p === 'ios' || (p === 'android' && androidHasFirebase(navigator.userAgent));
+};
+
 /** Asks for permission (once), registers with Apple/Google and sends the token to the server. `onOpen` gets the page to open when a notification is tapped. */
 export async function setupPush(onOpen: (url: string) => void) {
-  if (!isNative()) return;
+  if (!pushSupported()) return;
   const { PushNotifications } = await import('@capacitor/push-notifications');
   await PushNotifications.removeAllListeners();
   await PushNotifications.addListener('registration', async ({ value }) => {
