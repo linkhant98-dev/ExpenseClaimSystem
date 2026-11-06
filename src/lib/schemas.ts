@@ -141,6 +141,7 @@ export const SettingsSchema = z.object({
   settleSigners: z.array(signer).max(6),
   settlePaper: z.enum(['Letter', 'A4']),
   selfApproveWhenAlone: z.boolean(),
+  adminApproveOwn: z.boolean(),
   voucherSignatures: z.boolean(),
   voucherQty: z.boolean(),
   voucherPaper: z.enum(['A5', 'A4']),
