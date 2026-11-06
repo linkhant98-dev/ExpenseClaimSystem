@@ -49,23 +49,29 @@ export function Workflow() {
   );
 }
 
-/** When nobody but the requester can approve a level (e.g. the only admin), may they approve it themselves? */
+/** May people approve their own requests? Two separate choices; both are recorded in the request's history. */
 function SelfApproval() {
   const { settings, toast } = useApp();
   const router = useRouter();
-  const [on, setOn] = useState(settings.selfApproveWhenAlone !== false);
-  const save = async (v: boolean) => {
-    setOn(v);
-    try { await api('settings', { method: 'PUT', body: { selfApproveWhenAlone: v } }); toast('Saved'); router.refresh(); }
-    catch (e) { setOn(!v); toast((e as Error).message); }
+  const [v, setV] = useState({ selfApproveWhenAlone: settings.selfApproveWhenAlone !== false, adminApproveOwn: settings.adminApproveOwn !== false });
+  const save = async (p: Partial<typeof v>) => {
+    const before = v;
+    setV({ ...v, ...p });
+    try { await api('settings', { method: 'PUT', body: p }); toast('Saved'); router.refresh(); }
+    catch (e) { setV(before); toast((e as Error).message); }
   };
+  const row = (checked: boolean, on: (x: boolean) => void, title: string, hint: string) => (
+    <label className="row" style={{ alignItems: 'flex-start', gap: 10 }}>
+      <input type="checkbox" checked={checked} onChange={(e) => on(e.target.checked)} style={{ width: 18, height: 18, marginTop: 2 }} />
+      <span><b>{title}</b><span className="small muted" style={{ display: 'block' }}>{hint}</span></span>
+    </label>
+  );
   return (
     <div className="card card-pad stack-sm">
-      <label className="row" style={{ alignItems: 'flex-start', gap: 10 }}>
-        <input type="checkbox" checked={on} onChange={(e) => save(e.target.checked)} style={{ width: 18, height: 18, marginTop: 2 }} />
-        <span><b>Let people approve their own request when no one else can</b>
-          <span className="small muted" style={{ display: 'block' }}>For example a small team where the admin is the only approver. Only the level nobody else can approve; the history records &ldquo;own request&rdquo;. Switch it off once there are other approvers: requests that nobody else can approve are then refused at submit, with the reason.</span></span>
-      </label>
+      <h2>Approving your own request</h2>
+      {row(v.adminApproveOwn, (x) => save({ adminApproveOwn: x }), 'Admins can approve their own requests', 'Anyone whose role has “Approve any claim (override)”. Turn this off once other people do the approving, so that nobody approves their own spending.')}
+      {row(v.selfApproveWhenAlone, (x) => save({ selfApproveWhenAlone: x }), 'Anyone can approve their own request when no one else can', 'Only the level nobody else can approve. When this is off, such a request is refused at submit, with the reason.')}
+      <div className="tiny muted">Either way, the request’s history says “own request”, and Insights lists these under “Worth a second look”.</div>
     </div>
   );
 }

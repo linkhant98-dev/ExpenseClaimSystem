@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
   catsVersion: 1,
   flowVersion: 1,
   selfApproveWhenAlone: true,
+  adminApproveOwn: true,
   lhCompany: 'SUNFIX CONSULTING MYANMAR Co., Ltd.',
   lhAddress: 'Dagon Center 2, Unit (B), 8(B), Pyay Road, Sanchaung\nTownship, Yangon, Myanmar.',
   lhPhone: '09-773103701',

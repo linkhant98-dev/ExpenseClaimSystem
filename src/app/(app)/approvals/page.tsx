@@ -15,7 +15,7 @@ export default function Approvals() {
     <Suspense>
       {tab === 'approvals'
         ? <ClaimList key="a" scope="approvals" title="Approvals" subtitle="Claims and cash advances waiting for your decision" head={tabs} />
-        : <ClaimList key="w" scope="waiting" title="Approvals" subtitle="Your own claims and cash advances, and who they are waiting for (nobody approves their own request)" head={tabs} />}
+        : <ClaimList key="w" scope="waiting" title="Approvals" subtitle="Your own claims and cash advances, and who they are waiting for" head={tabs} />}
     </Suspense>
   );
 }
