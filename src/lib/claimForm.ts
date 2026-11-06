@@ -132,7 +132,7 @@ export async function claimFormPdf(user: PublicUser, id: string) {
 
   /* ---- signatures ---- */
   interface Box { role: string; name: string; when: string; userId: string | null; note?: string }
-  const boxes: Box[] = [{ role: c.kind === 'advance' ? 'Requested by' : 'Claimed by', name: c.userName, when: day(c.submittedAt), userId: raw.user_id }];
+  const boxes: Box[] = [{ role: c.kind === 'advance' ? 'Requester name & signature' : 'Claimant name & signature', name: c.userName, when: day(c.submittedAt), userId: raw.user_id }];
   const stages = c.stages.length ? c.stages : [{ label: 'Approved by', kind: 'team' as const }];
   stages.forEach((st, i) => {
     const a = approvals.find((x) => x.stage === i);
@@ -153,8 +153,9 @@ export async function claimFormPdf(user: PublicUser, id: string) {
         const sc = Math.min((bw - 24) / sig.width, 38 / sig.height);
         page.drawImage(sig, { x: x + 12, y: top - 60, width: sig.width * sc, height: sig.height * sc });
       }
-      page.drawLine({ start: { x: x + 8, y: top - 64 }, end: { x: x + bw - 8, y: top - 64 }, thickness: 0.6, color: LINE });
-      text(b.name || '-', x + 8, top - 77, { size: 8.5, f: bold, maxW: bw - 16, color: b.name === 'Pending' ? MUTED : INK });
+      page.drawLine({ start: { x: x + 8, y: top - 64 }, end: { x: x + bw - 8, y: top - 64 }, thickness: 0.6, color: MUTED });
+      if (i === 0 && k === 0) text('Signature', x + bw - 8, top - 62, { size: 6, color: MUTED, right: true });
+      text(`${i === 0 && k === 0 ? 'Name: ' : ''}${b.name || '-'}`, x + 8, top - 77, { size: 8.5, f: bold, maxW: bw - 16, color: b.name === 'Pending' ? MUTED : INK });
       text(b.when ? `Date: ${b.when}` : 'Date:', x + 8, top - 89, { size: 7.5, color: MUTED });
     });
     y -= bh + 10;
