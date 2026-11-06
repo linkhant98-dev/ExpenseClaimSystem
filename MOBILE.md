@@ -74,7 +74,7 @@ The server sends every alert (approval needed, approved, rejected, paid, petty c
 
 **Android (Firebase Cloud Messaging)**
 1. In console.firebase.google.com, create a project, then **Add app → Android** with the same application ID.
-2. Download `google-services.json` and put it in `android/app/`. The Gradle build picks it up automatically.
+2. Download `google-services.json` and put it in `android/app/`, then run `npx cap sync android` and rebuild. The Gradle build picks it up, and the app tells the site that Firebase is present (`ExpenseClaimsFCM/1` in its user agent). Without this file the app works normally but skips phone notifications: registering without Firebase would crash the app.
 3. Go to **Project settings → Service accounts → Generate new private key**. Paste the JSON, on one line, into the Vercel variable `FCM_SERVICE_ACCOUNT`, then redeploy.
 
 ## Store review checklist
