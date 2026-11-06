@@ -89,7 +89,8 @@ export function Letterhead() {
             <tbody>{[1, 2, 3].map((n) => <tr key={n}><td /><td />{s.voucherQty && <td />}<td /></tr>)}</tbody>
           </table>
           <div className="vp-total"><span>Total Amount</span><span /></div>
-          <div className="vp-signs">{s.voucherSigners.map((x, i) => <span key={i}>{x.label}</span>)}</div>
+          <div className="vp-claimant"><span>Claimant Name: <i /></span><span>Claimant Signature: <i /></span></div>
+          <div className="vp-signs">{s.voucherSigners.filter((x) => x.who !== 'claimant').map((x, i) => <span key={i}>{x.label}</span>)}</div>
         </div>
       </div>
 

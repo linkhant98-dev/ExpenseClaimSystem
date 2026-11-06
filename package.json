@@ -1,6 +1,6 @@
 {
   "name": "expense-claim",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "Expense Claim & Approval with petty cash, Telegram/email alerts, reports. Next.js + PostgreSQL on Vercel. Mobile apps: see the mobile branches.",
   "scripts": {
