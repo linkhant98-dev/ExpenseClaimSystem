@@ -8,6 +8,7 @@ import { logoUrl } from '@/lib/theme';
 import { forgetPushToken } from '@/lib/native';
 import { NativeBridge } from './NativeBridge';
 import { ThemeToggle } from './ThemeToggle';
+import { VersionChip } from './VersionTag';
 import type { PublicUser, Settings } from '@/lib/types';
 import type { Perm } from '@/lib/perms';
 
@@ -39,6 +40,7 @@ export function navItems(user: PublicUser, flags: NavFlags) {
     ...(canPetty(user, flags) ? [{ href: '/petty-cash', label: 'Petty cash', icon: 'wallet' }] : []),
     ...(canProjects(user, flags) ? [{ href: '/projects', label: 'Projects', icon: 'folder' }] : []),
     { href: '/reports', label: 'Reports', icon: 'chart' },
+    { href: '/insights', label: 'Insights', icon: 'trend' },
     ...(user.role === 'admin' ? [{ href: '/demo', label: 'Demo data', icon: 'file' }] : []),
     ...(canSettings(user) ? [{ href: '/settings', label: 'Settings', icon: 'gear' }] : []),
     { href: '/profile', label: 'Profile', icon: 'user' },
@@ -75,7 +77,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
       <aside className="sidebar">
         <button className="nav-hide btn ghost icon sm" onClick={() => setNavHidden(true)} title="Hide menu" aria-label="Hide menu"><Icon name="chevronLeft" /></button>
         <div className="brand" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
-          <img src={logoUrl(settings)} className="logo" alt={settings.companyName} />
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}><img src={logoUrl(settings)} className="logo" alt={settings.companyName} /><VersionChip /></div>
           <div className="eyebrow" style={{ fontSize: 10.5 }}>{settings.appName}</div>
           {settings.companyName && settings.companyName !== 'Sunfix' && <span className="brand-sub" style={{ marginTop: -4 }}>{settings.companyName}</span>}
         </div>
@@ -97,7 +99,7 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
       </aside>
       <div className="main">
         <header className="topbar">
-          <div className="brand grow" style={{ gap: 10 }}><img src={logoUrl(settings)} className="logo logo-sm" alt={settings.companyName} /><span className="eyebrow ellipsis" style={{ fontSize: 10 }}>{settings.appName}</span></div>
+          <div className="brand grow" style={{ gap: 10 }}><img src={logoUrl(settings)} className="logo logo-sm" alt={settings.companyName} /><VersionChip /></div>
           <ThemeToggle />
           <Link href="/profile" className="avatar" aria-label="Profile">{initials(user.name)}</Link>
         </header>

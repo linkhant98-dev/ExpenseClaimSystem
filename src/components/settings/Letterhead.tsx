@@ -89,7 +89,8 @@ export function Letterhead() {
             <tbody>{[1, 2, 3].map((n) => <tr key={n}><td /><td />{s.voucherQty && <td />}<td /></tr>)}</tbody>
           </table>
           <div className="vp-total"><span>Total Amount</span><span /></div>
-          <div className="vp-signs">{s.voucherSigners.map((x, i) => <span key={i}>{x.label}</span>)}</div>
+          <div className="vp-claimant"><span>Claimant Name: <i /></span><span>Claimant Signature: <i /></span></div>
+          <div className="vp-signs">{s.voucherSigners.filter((x) => x.who !== 'claimant').map((x, i) => <span key={i}>{x.label}</span>)}</div>
         </div>
       </div>
 
@@ -136,6 +137,7 @@ export function Letterhead() {
           <label className="row small"><input type="checkbox" checked={s.voucherSignatures} onChange={(e) => set({ voucherSignatures: e.target.checked })} style={{ width: 18, height: 18 }} /> Print signature images (from each person&apos;s Profile)</label>
           <div className="field">Signatures (left to right)
             <SignerList value={s.voucherSigners} onChange={(v) => set({ voucherSigners: v })} max={5} />
+            <div className="tiny muted" style={{ marginTop: 6 }}><b>Claimant Name</b> and <b>Claimant Signature</b> are always printed next to the total, with the claimant&apos;s signature from their Profile.</div>
           </div>
         </div>
       </div>

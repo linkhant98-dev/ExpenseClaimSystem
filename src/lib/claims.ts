@@ -5,7 +5,7 @@ import { HttpError, can, need } from './http';
 import { appUrl, notify, RECIPIENT_COLS, toRecipient, type Recipient } from './notify';
 import { getSettings, todayIn } from './settings';
 import { fundBalance, lowBalanceAlert } from './petty';
-import { buildStages, stageColumns, stagePeople, type Stage } from './approvals';
+import { buildStages, stageColumns, stagePeople, stuckStages, type Stage } from './approvals';
 import { nextClaimNo, payMethod } from './lists';
 import type { Claim, ClaimItem, PublicUser } from './types';
 import { checkProject } from './projects';
@@ -57,19 +57,22 @@ const keepsCashLine = (u: PublicUser, c: Claim) => c.source === 'cashbook' && (c
 const waitingFor = (u: PublicUser, c: Claim) =>
   c.approverId === u.id || (!!c.approverRole && c.approverRole === u.role) || (c.approverId === null && !c.approverRole && can(u, 'claim.approve_final'));
 export const canEdit = (u: PublicUser, c: Claim) => c.userId === u.id && (c.status === 'draft' || c.status === 'rejected');
-export const canApprove = (u: PublicUser, c: Claim) =>
-  c.status === 'submitted' && c.userId !== u.id && (waitingFor(u, c) || can(u, 'claim.approve_any'));
+/** Nobody approves their own request, except: a level marked selfOk at submit (no one else could approve it, and Settings
+   allow it), or someone with "Approve any claim" (admins) when Settings allow that. The history records it either way. */
+export const canApprove = (u: PublicUser, c: Claim, adminOwn = false) =>
+  c.status === 'submitted' && (c.userId !== u.id ? waitingFor(u, c) || can(u, 'claim.approve_any') : !!c.stages[c.stage]?.selfOk || (adminOwn && can(u, 'claim.approve_any')));
+const adminOwnAllowed = async (db?: Db) => (await getSettings(db)).adminApproveOwn !== false;
 export const canPay = (u: PublicUser, c: Claim) => c.status === 'approved' && can(u, 'claim.pay');
 
-export function actionsFor(u: PublicUser, c: Claim) {
+export function actionsFor(u: PublicUser, c: Claim, adminOwn = false) {
   return {
     edit: canEdit(u, c),
     submit: canEdit(u, c),
     withdraw: c.userId === u.id && c.status === 'submitted' && c.stage === 0 && !c.level1At,
     cancel: c.userId === u.id && ['draft', 'submitted', 'rejected'].includes(c.status),
     delete: c.userId === u.id && c.status === 'draft',
-    approve: canApprove(u, c),
-    reject: canApprove(u, c),
+    approve: canApprove(u, c, adminOwn),
+    reject: canApprove(u, c, adminOwn),
     pay: canPay(u, c),
     unpay: c.status === 'paid' && can(u, 'claim.pay') && c.source !== 'cashbook',
     // A disbursed advance is closed with an expense claim (the owner starts it).
@@ -101,21 +104,29 @@ export async function getClaimFull(id: string, user: PublicUser) {
   c.items = items.map((i) => ({ id: i.id, expenseDate: i.expense_date, invoiceNo: i.invoice_no || '', qty: i.qty ?? 1, categoryId: i.category_id, categoryName: i.category_name || '', projectId: i.project_id, projectName: i.project_name || '', description: i.description, amount: i.amount }));
   c.attachments = atts.map((a) => ({ id: a.id, filename: a.filename, mime: a.mime, size: a.size, createdAt: iso(a.created_at)! }));
   c.events = events.map((e) => ({ id: e.id, userName: e.user_name, action: e.action, note: e.note, at: iso(e.at)! }));
-  return { claim: c, actions: actionsFor(user, c) };
+  // Who can act on the current level, by name (the requester can see who to ask).
+  if (c.status === 'submitted') {
+    const ids = await stagePeople(c.stages[c.stage] ?? { kind: 'team', label: '' }, c.userId);
+    c.waitingNames = ids.length ? (await q<Row>('SELECT name FROM users WHERE id = ANY($1) ORDER BY name', [ids])).map((r) => r.name as string) : [];
+  }
+  return { claim: c, actions: actionsFor(user, c, await adminOwnAllowed()) };
 }
 
-export interface ListFilter { scope: 'mine' | 'approvals' | 'all'; kind?: 'claim' | 'advance'; status?: string; year?: number; month?: number; search?: string; userId?: string; limit?: number }
+export interface ListFilter { scope: 'mine' | 'approvals' | 'waiting' | 'all'; kind?: 'claim' | 'advance'; status?: string; year?: number; month?: number; search?: string; userId?: string; limit?: number }
 export async function listClaims(user: PublicUser, f: ListFilter) {
   const where: string[] = [], p: unknown[] = [];
   /** Adds a parameter and returns its placeholder. */
   const v = (x: unknown) => { p.push(x); return `$${p.length}`; };
   if (f.scope === 'mine') where.push(`c.user_id = ${v(user.id)}`);
+  // My own claims and advances still waiting for someone else's approval.
+  else if (f.scope === 'waiting') where.push(`c.user_id = ${v(user.id)} AND c.status = 'submitted'`);
   else if (f.scope === 'approvals') {
     const me = v(user.id);
     // Only add the role as a parameter when the query uses it: PostgreSQL rejects parameters it never sees.
     const mine = can(user, 'claim.approve_any') ? 'TRUE'
       : `c.approver_id = ${me} OR c.approver_role = ${v(user.role)}${can(user, 'claim.approve_final') ? ' OR (c.approver_id IS NULL AND c.approver_role IS NULL)' : ''}`;
-    where.push(`c.status = 'submitted' AND c.user_id <> ${me} AND (${mine})`);
+    const ownOk = can(user, 'claim.approve_any') && (await adminOwnAllowed()) ? 'TRUE' : `(c.stages -> c.stage ->> 'selfOk') = 'true'`;
+    where.push(`c.status = 'submitted' AND (c.user_id <> ${me} OR ${ownOk}) AND (${mine} OR (c.user_id = ${me} AND ${ownOk}))`);
   } else if (!can(user, 'claim.view_all') && !can(user, 'claim.approve_any')) {
     // Same rule as canView.
     const me = v(user.id), role = v(user.role);
@@ -269,7 +280,19 @@ export async function submitClaim(user: PublicUser, id: string) {
     if (!c.itemCount || c.total <= 0) throw new HttpError(400, 'no_items', 'Add at least one expense item first.');
     // The levels are fixed now. No approver picked = the approval team; after a rejection it goes back to the first level.
     const first = c.approverId ?? c.stages[0]?.userId ?? c.level1ById;
-    const stages = await buildStages(db, user.id, first && first !== user.id ? first : null, c.total);
+    // Cash advances, and the claims that settle them, follow the cash advance approval route.
+    const flow = c.kind === 'advance' || c.advanceId ? 'advance' : 'claim';
+    const stages = await buildStages(db, user.id, first && first !== user.id ? first : null, c.total, flow);
+    // Refuse a submit that could never be approved, rather than leave it waiting where nobody sees it.
+    const stuck = await stuckStages(stages, user, (await getSettings(db)).selfApproveWhenAlone !== false);
+    if (stuck.length) {
+      const { level, stage } = stuck[0];
+      const what = c.kind === 'advance' ? 'advance' : 'claim';
+      const fix = stage.kind === 'role'
+        ? `Nobody else has that role yet: ask an admin to give it to someone in Settings → People.`
+        : `Nobody else is in the approval team: pick an approver on the ${what}, or ask an admin to give another person a role with "Team approvals & final approval" (e.g. Finance).`;
+      throw new HttpError(409, 'no_approver', `This ${what} cannot be submitted yet: there is no one (other than you) to approve level ${level}, ${stage.label}. ${fix}`);
+    }
     const col = stageColumns(stages[0]);
     await q(`UPDATE claims SET status = 'submitted', submitted_at = now(), stages = $2, stage = 0, approver_id = $3, approver_role = $4,
                decided_at = NULL, decided_by = NULL, decision_note = '', level1_by = NULL, level1_at = NULL, updated_at = now() WHERE id = $1`,
@@ -287,7 +310,7 @@ export async function approveClaim(user: PublicUser, id: string, note: string) {
   const out = await tx(async (db) => {
     await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
     const c = await getClaim(id, db);
-    if (!canApprove(user, c)) throw new HttpError(409, 'cannot_approve', 'You cannot approve this claim.');
+    if (!canApprove(user, c, await adminOwnAllowed(db))) throw new HttpError(409, 'cannot_approve', 'You cannot approve this claim.');
     // Claims submitted before levels existed have no stages: one approval finishes them.
     const stages = c.stages.length ? c.stages : [{ kind: 'team', label: 'Approver' } as Stage];
     const here = stages[c.stage] ?? stages[stages.length - 1];
@@ -296,10 +319,10 @@ export async function approveClaim(user: PublicUser, id: string, note: string) {
     if (next) {
       const col = stageColumns(next);
       await q(`UPDATE claims SET stage = stage + 1, approver_id = $2, approver_role = $3, updated_at = now() WHERE id = $1`, [id, col.approverId, col.approverRole], db);
-      await addEvent(db, id, user, `Approved (level ${c.stage + 1} of ${stages.length}) — sent to ${next.label}`, note);
+      await addEvent(db, id, user, `Approved (level ${c.stage + 1} of ${stages.length})${c.userId === user.id ? ' — own request' : ''} — sent to ${next.label}`, note);
     } else {
       await q(`UPDATE claims SET status = 'approved', decided_at = now(), decided_by = $2, decision_note = $3, updated_at = now() WHERE id = $1`, [id, user.id, note], db);
-      await addEvent(db, id, user, stages.length > 1 ? `Approved (final, level ${stages.length})` : 'Approved', note);
+      await addEvent(db, id, user, `${stages.length > 1 ? `Approved (final, level ${stages.length})` : 'Approved'}${c.userId === user.id ? ' — own request' : ''}`, note);
     }
     return { claim: await getClaim(id, db), next };
   });
@@ -328,7 +351,7 @@ export async function rejectClaim(user: PublicUser, id: string, note: string) {
   const c = await tx(async (db) => {
     await q('SELECT 1 FROM claims WHERE id = $1 FOR UPDATE', [id], db);
     const c = await getClaim(id, db);
-    if (!canApprove(user, c)) throw new HttpError(409, 'cannot_approve', 'You cannot reject this claim.');
+    if (!canApprove(user, c, await adminOwnAllowed(db))) throw new HttpError(409, 'cannot_approve', 'You cannot reject this claim.');
     await q(`UPDATE claims SET status = 'rejected', decided_at = now(), decided_by = $2, decision_note = $3, updated_at = now() WHERE id = $1`, [id, user.id, note.trim()], db);
     await addEvent(db, id, user, 'Rejected', note.trim());
     return getClaim(id, db);

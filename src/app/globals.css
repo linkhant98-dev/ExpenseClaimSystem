@@ -424,3 +424,53 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 .voucher-preview .vp-total span:first-child { width: 14%; font-size: 11px; }
 .voucher-preview .vp-signs { display: flex; justify-content: space-around; margin-top: 34px; text-align: center; }
 @media (max-width: 600px) { .voucher-preview { padding: 14px; font-size: 10px; } .voucher-preview .lh { flex-direction: column; align-items: stretch; } .voucher-preview .lh-logo { flex: none; } }
+
+/* Version badge (side menu, phone top bar, Profile). */
+.version-chip { display: inline-block; font-size: 10.5px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 99px; color: var(--primary); background: var(--primary-soft); border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---------- Insights charts: one hue (--chart-1), last year as a thin ink tick, hover tooltips ---------- */
+.ins-bars { display: flex; align-items: stretch; gap: 6px; height: 210px; padding-top: 8px; }
+.ins-col { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.ins-plot { flex: 1; position: relative; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--border); }
+.ins-bar { width: 70%; max-width: 38px; background: var(--chart-1); border-radius: 4px 4px 0 0; min-height: 2px; }
+.ins-tick { position: absolute; left: 50%; transform: translateX(-50%); width: 84%; max-width: 46px; height: 2px; background: var(--text); border-radius: 1px; box-shadow: 0 0 0 1.5px var(--surface); }
+.ins-x { font-size: 11px; color: var(--muted); text-align: center; padding-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.ins-legend i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.ins-legend .sw-bar { width: 10px; height: 10px; border-radius: 3px; background: var(--chart-1); }
+.ins-legend .sw-tick { width: 14px; height: 2px; background: var(--text); }
+[data-tip] { position: relative; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; z-index: 30; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  background: var(--text); color: var(--surface); font-size: 12px; font-weight: 550; line-height: 1.35; padding: 6px 9px; border-radius: 8px;
+  white-space: pre; pointer-events: none; box-shadow: var(--shadow);
+}
+.ins-col:first-child[data-tip]:hover::after { left: 0; transform: none; }
+.ins-col:last-child[data-tip]:hover::after { left: auto; right: 0; transform: none; }
+.rank { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+/* Fixed value columns so every bar uses the same scale; on a phone the bar gets its own full-width line. */
+.rank-row { display: grid; grid-template-columns: minmax(90px, 30%) minmax(0, 1fr) 128px 76px; grid-template-areas: "name track val delta"; gap: 4px 10px; align-items: center; }
+.rank-row .name { grid-area: name; } .rank-row .track { grid-area: track; } .rank-row .val { grid-area: val; font-weight: 600; text-align: right; } .rank-row .delta { grid-area: delta; }
+@media (max-width: 600px) {
+  .rank-row { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name val delta" "track track track"; gap: 3px 8px; }
+  .rank-row .delta { min-width: 0; }
+}
+.rank .track { height: 10px; background: var(--surface-2); border-radius: 0 4px 4px 0; overflow: hidden; }
+.rank .fill { height: 100%; background: var(--chart-1); border-radius: 0 4px 4px 0; min-width: 2px; }
+.rank .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank .delta { font-size: 11.5px; color: var(--muted); text-align: right; min-width: 64px; white-space: nowrap; }
+.kpi .delta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.linklike { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linklike:hover { color: var(--primary); text-decoration: underline; }
+/* A long menu scrolls inside the side bar instead of squashing its buttons. */
+.sidebar > * { flex-shrink: 0; }
+.sidebar > .spacer { flex-shrink: 1; min-height: 8px; }
+
+/* Claim actions stay in view on long pages (phones already pin them above the tab bar). */
+@media (min-width: 861px) {
+  .action-bar.sticky { position: sticky; bottom: 0; z-index: 5; background: var(--bg); padding: 10px 0; border-top: 1px solid var(--border); }
+}
+/* Settings → Letterhead preview: the claimant's fixed fields. */
+.voucher-preview .vp-claimant { margin-top: -22px; width: 58%; display: flex; flex-direction: column; gap: 12px; }
+.voucher-preview .vp-claimant span { display: flex; gap: 6px; }
+.voucher-preview .vp-claimant i { flex: 1; border-bottom: 1px solid #000; }

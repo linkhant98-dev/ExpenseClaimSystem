@@ -21,32 +21,45 @@ export function Lists() {
   );
 }
 
+/** Voucher numbers for expense claims and cash advances, e.g. EC-2026-11-001 / CA-2026-11-001 (restarting each month). */
 function ClaimNumbers() {
+  return (
+    <div className="grid halves" style={{ alignItems: 'start' }}>
+      <NumberFormat kind="claim" />
+      <NumberFormat kind="advance" />
+    </div>
+  );
+}
+
+function NumberFormat({ kind }: { kind: 'claim' | 'advance' }) {
   const { settings, toast } = useApp();
-  const [fmt, setFmt] = useState(settings.claimNoFormat);
+  const key = kind === 'claim' ? 'claimNoFormat' : 'advanceNoFormat';
+  const p = kind === 'claim' ? 'EC' : 'CA';
+  const [saved, setSaved] = useState(settings[key]);
+  const [fmt, setFmt] = useState(settings[key]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const ok = /\{SEQ[3-8]\}/.test(fmt) && /^[A-Za-z0-9{}\-_/.]+$/.test(fmt);
   const now = new Date(), scope = counterScope(fmt, now);
   const save = async () => {
     setBusy(true); setErr('');
-    try { await api('settings', { method: 'PUT', body: { claimNoFormat: fmt } }); toast('Claim number format saved'); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    try { await api('settings', { method: 'PUT', body: { [key]: fmt } }); setSaved(fmt); toast(`${kind === 'claim' ? 'Expense claim' : 'Cash advance'} number format saved`); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   return (
     <div className="card">
-      <div className="card-head"><h2>Claim numbers</h2></div>
+      <div className="card-head"><h2>{kind === 'claim' ? 'Expense claim numbers' : 'Cash advance numbers'}</h2></div>
       <div className="card-pad stack-sm">
         {err && <div className="alert error">{err}</div>}
         <div className="chips">
-          {['EC-{YYYY}-{SEQ5}', 'EXP/{YY}{MM}/{SEQ4}', 'SF-EC-{SEQ6}', 'CLM{YYYY}{MM}-{SEQ3}'].map((x) => <button key={x} className={`chip${fmt === x ? ' on' : ''}`} onClick={() => setFmt(x)}>{x}</button>)}
+          {[`${p}-{YYYY}-{MM}-{SEQ3}`, `${p}-{YYYY}-{SEQ5}`, `${p}/{YY}{MM}/{SEQ4}`, `SF-${p}-{SEQ6}`].map((x) => <button key={x} className={`chip${fmt === x ? ' on' : ''}`} onClick={() => setFmt(x)}>{x}</button>)}
         </div>
         <div className="row wrap">
-          <input className="input num grow" style={{ minWidth: 200 }} value={fmt} onChange={(e) => setFmt(e.target.value.replace(/\s/g, ''))} />
-          <button className="btn primary" onClick={save} disabled={busy || !ok || fmt === settings.claimNoFormat}>Save</button>
+          <input className="input num grow" style={{ minWidth: 200 }} value={fmt} onChange={(e) => setFmt(e.target.value.replace(/\s/g, ''))} aria-label={`${kind} number format`} />
+          <button className="btn primary" onClick={save} disabled={busy || !ok || fmt === saved}>Save</button>
         </div>
-        <div className="small">{ok ? <>Next claims look like <b className="num">{formatClaimNo(fmt, now, 1)}</b>, <b className="num">{formatClaimNo(fmt, now, 2)}</b>…
-          {' '}Numbering restarts {scope === 'all' ? 'never' : scope.length > 4 ? 'every month' : 'every year'}.</> : <span style={{ color: 'var(--red)' }}>Include a sequence like {'{SEQ5}'} (3–8 digits). Letters, numbers, - _ / . only.</span>}</div>
-        <div className="tiny muted">Tokens: {'{YYYY}'} year · {'{YY}'} 2-digit year · {'{MM}'} month · {'{SEQ5}'} running number with 5 digits. Existing claims keep their numbers.</div>
+        <div className="small">{ok ? <>Next ones look like <b className="num">{formatClaimNo(fmt, now, 1)}</b>, <b className="num">{formatClaimNo(fmt, now, 2)}</b>…
+          {' '}Numbering restarts {scope === 'all' ? 'never' : scope.length > 4 ? 'every month' : 'every year'}.</> : <span style={{ color: 'var(--red)' }}>Include a sequence like {'{SEQ3}'} (3–8 digits). Letters, numbers, - _ / . only.</span>}</div>
+        <div className="tiny muted">Tokens: {'{YYYY}'} year · {'{YY}'} 2-digit year · {'{MM}'} month · {'{SEQ3}'} running number with 3 digits. Existing ones keep their numbers.</div>
       </div>
     </div>
   );

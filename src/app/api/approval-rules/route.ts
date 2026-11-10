@@ -8,6 +8,7 @@ export const RuleBody = z.object({
   roleKey: z.string().max(60).nullable().default(null),
   userId: z.string().uuid().nullable().default(null),
   label: z.string().max(60).default(''),
+  appliesTo: z.enum(['all', 'claim', 'advance']).default('all'),
 });
 export const GET = route(async () => ({ rules: await listRules() }), { perm: 'settings.manage' });
 export const POST = route(async ({ req }) => { await saveRule(await readJson(req, RuleBody)); return { rules: await listRules() }; }, { perm: 'settings.manage' });

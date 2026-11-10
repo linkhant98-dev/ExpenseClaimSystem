@@ -29,6 +29,8 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'admin', name: 'Admin', description: 'Everything, including people, roles and settings', system: true, permissions: ALL_PERMS },
   { key: 'finance', name: 'Finance', description: 'Final approval, payments, petty cash and company reports', system: true,
     permissions: ['claim.create', 'advance.request', 'claim.view_all', 'claim.approve', 'claim.approve_final', 'claim.pay', 'petty.view', 'petty.manage', 'report.view_all', 'category.manage', 'project.manage'] },
+  { key: 'director', name: 'Director', description: 'Approves cash advances and large claims; sees company spending', system: true,
+    permissions: ['claim.create', 'advance.request', 'claim.approve', 'claim.view_all', 'report.view_all'] },
   { key: 'approver', name: 'Approver', description: 'Submits claims and approves their team', system: true, permissions: ['claim.create', 'advance.request', 'claim.approve'] },
   { key: 'employee', name: 'Employee', description: 'Submits their own claims', system: true, permissions: ['claim.create', 'advance.request'] },
 ];

@@ -38,7 +38,12 @@ export default function ClaimPage() {
     try {
       const r = await api<{ claim: Claim; actions: Actions }>(`claims/${id}/action`, { body: { action, ...extra } });
       setData(r); setDialog(''); toast(msg);
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    } catch (e) {
+      // The buttons sit at the bottom of the page: show why it did not work there and at the top, not only up here.
+      const m = (e as Error).message;
+      setErr(m); toast(m);
+      if (!dialog) window.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally { setBusy(false); }
   };
   const upload = async (files: File[]) => {
     setUploading(true); setErr('');
@@ -74,7 +79,10 @@ export default function ClaimPage() {
 
       {err && <div className="alert error">{err}</div>}
       {c.status === 'rejected' && <div className="alert error"><b>Rejected by {c.decidedByName}:</b> {c.decisionNote}</div>}
-      {c.status === 'submitted' && <div className="alert info">Waiting for {c.stages.length > 1 ? `level ${c.stage + 1} of ${c.stages.length}: ` : ''}<b>{c.approverName || c.approverRoleName || c.stages[c.stage]?.label || 'the approval team'}</b>{c.approverRoleName ? ' (anyone with this role)' : ''}.</div>}
+      {c.status === 'submitted' && <div className="alert info">Waiting for {c.stages.length > 1 ? `level ${c.stage + 1} of ${c.stages.length}: ` : ''}<b>{c.approverName || c.approverRoleName || c.stages[c.stage]?.label || 'the approval team'}</b>{c.approverRoleName ? ' (anyone with this role)' : ''}{c.userId !== user.id && c.waitingNames?.length ? ` · ${c.waitingNames.join(', ')}` : ''}.</div>}
+      {c.status === 'submitted' && c.userId === user.id && (a.approve
+        ? <div className="alert warn small"><b>This is your own request, and you can approve it</b> with the Approve button{c.stages[c.stage]?.selfOk ? ' (nobody else can approve this level)' : ' (your role can approve any request)'}. The history records it as your own. An admin can change this in Settings → Approval workflow.</div>
+        : <div className="alert warn small"><b>This is your own request, so you cannot approve it.</b> {c.waitingNames?.length ? <>It needs approval from: <b>{c.waitingNames.join(', ')}</b>. The Approve button appears when one of them signs in and opens it.</> : 'No one can approve it yet: ask an admin.'} Withdraw only takes it back to edit; submitting again returns it to the same approver.</div>)}
       {c.status === 'approved' && <div className="alert info">Approved by {c.decidedByName}{c.decisionNote ? ` — “${c.decisionNote}”` : ''}. {c.kind === 'advance' ? 'Waiting to be disbursed.' : c.advanceId ? 'Waiting for settlement by finance.' : 'Waiting for payment.'}</div>}
       {c.kind === 'advance' && c.status === 'paid' && (
         <div className="alert warn">Disbursed {fmtDate(c.paidAt)} by {c.payMethodName}{c.fundName ? ` (${c.fundName})` : ''}. <b>Not settled yet.</b> {c.settlement
@@ -166,6 +174,7 @@ export default function ClaimPage() {
         </div>
       </div>
 
+      {err && !dialog && anyAction && <div className="alert error" role="alert">{err}</div>}
       {anyAction && (
         <div className="action-bar sticky">
           {a.approve && <button className="btn success" onClick={() => setDialog('approve')} disabled={busy}><Icon name="check" /> Approve</button>}
@@ -174,7 +183,7 @@ export default function ClaimPage() {
           {a.settle && !c.settlement && <button className="btn primary" onClick={() => router.push(`/claims/new?advance=${c.id}`)}><Icon name="receipt" /> Settle with expense claim</button>}
           {a.submit && <button className="btn primary" onClick={() => act('submit', {}, 'Submitted for approval')} disabled={busy}><Icon name="send" /> Submit</button>}
           {a.edit && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
-          {a.withdraw && <button className="btn" onClick={() => act('withdraw', {}, 'Moved back to draft')} disabled={busy}>Withdraw</button>}
+          {a.withdraw && <button className="btn" onClick={() => act('withdraw', {}, 'Moved back to draft: edit it, then Submit again')} disabled={busy} title="Takes it back to draft so you can edit it">Withdraw to edit</button>}
           {a.unpay && <button className="btn" onClick={() => setDialog('unpay')} disabled={busy}>Undo payment</button>}
           {a.cancel && !a.delete && <button className="btn danger" onClick={() => confirm('Cancel this claim?') && act('cancel', {}, 'Claim cancelled')} disabled={busy}>Cancel claim</button>}
           {a.delete && <button className="btn danger" onClick={del} disabled={busy}><Icon name="trash" /> Delete</button>}

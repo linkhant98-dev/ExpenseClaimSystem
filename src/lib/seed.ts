@@ -14,10 +14,14 @@ export const DEFAULT_SETTINGS: Settings = {
   appName: 'Expense Claims',
   primaryColor: '#008b47',
   logoVersion: 0,
-  claimNoFormat: 'EC-{YYYY}-{SEQ5}',
-  advanceNoFormat: 'CA-{YYYY}-{SEQ5}',
+  // Numbered per month, e.g. EC-2026-11-001 / CA-2026-11-001.
+  claimNoFormat: 'EC-{YYYY}-{MM}-{SEQ3}',
+  advanceNoFormat: 'CA-{YYYY}-{MM}-{SEQ3}',
   permsVersion: 1,
   catsVersion: 1,
+  flowVersion: 1,
+  selfApproveWhenAlone: true,
+  adminApproveOwn: true,
   lhCompany: 'SUNFIX CONSULTING MYANMAR Co., Ltd.',
   lhAddress: 'Dagon Center 2, Unit (B), 8(B), Pyay Road, Sanchaung\nTownship, Yangon, Myanmar.',
   lhPhone: '09-773103701',
@@ -25,13 +29,15 @@ export const DEFAULT_SETTINGS: Settings = {
   lhColor: '#00b140',
   lhLogoVersion: 0,
   voucherTitle: 'DEBIT VOUCHER',
+  // The claimant's name and signature have their own fields on the voucher (see voucher.ts).
   voucherSigners: [{ label: 'Cashier', who: 'cashier' }, { label: 'Chief Accountant', who: 'approver' }, { label: 'Manager', who: 'final' }],
   voucherSignatures: true,
   voucherQty: true,
   voucherPaper: 'A5',
   settleTitle: 'Advance Settlement Form',
+  // Cash advance route: Manager (level 1) → Director (level 2) → Chief Accountant (level 3), then the Cashier pays.
   settleSigners: [{ label: 'Cashier', who: 'cashier' }, { label: 'Advance Settle Person', who: 'claimant' }, { label: 'Manager', who: 'level1' },
-    { label: 'Executive Director', who: 'level3' }, { label: 'Chief Accountant', who: 'level2' }],
+    { label: 'Executive Director', who: 'level2' }, { label: 'Chief Accountant', who: 'level3' }],
   settlePaper: 'Letter',
 };
 
