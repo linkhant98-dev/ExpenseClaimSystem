@@ -6,6 +6,7 @@ import { BudgetBar, PROJECT_STATUS, ProjectDialog } from '@/components/ProjectDi
 import { Empty, Icon, Kpi, Loading, useApp, useLoad } from '@/components/ui';
 import { api, fmtDate } from '@/lib/client';
 import type { Project, ProjectStatus } from '@/lib/types';
+import { BackButton } from '@/components/BackButton';
 
 /** Project master: every project with its budget, spending and outstanding advances. */
 export default function Projects() {
@@ -27,7 +28,7 @@ export default function Projects() {
   return (
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <div><h1>Projects</h1><div className="muted small">{mgr ? 'Project master: budgets, managers and what each project has spent' : 'Projects you manage'}</div></div>
+        <div className="page-title"><BackButton fallback="/more" mobileOnly /><h1>Projects</h1><div className="muted small">{mgr ? 'Project master: budgets, managers and what each project has spent' : 'Projects you manage'}</div></div>
         {mgr && <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" /> New project</button>}
       </div>
 

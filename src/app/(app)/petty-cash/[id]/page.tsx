@@ -8,6 +8,7 @@ import { FundDialog } from '@/components/FundDialog';
 import { Empty, Icon, Kpi, Loading, Modal, useApp, useLoad } from '@/components/ui';
 import { api, downloadUrl, fmtDate, today } from '@/lib/client';
 import type { Attachment, Claim, Fund } from '@/lib/types';
+import { BackButton } from '@/components/BackButton';
 
 /* The monthly Cash Book, laid out like the company's Excel cash book:
    Date | Description of Transaction | Debit (+) | Credit (−) | Balance, with Categories of expense, Cash income and Projects. */
@@ -47,7 +48,7 @@ export default function CashBookPage() {
   return (
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <div className="row"><button className="btn ghost icon" onClick={() => router.push('/petty-cash')} aria-label="Back"><Icon name="arrowLeft" /></button>
+        <div className="row"><BackButton fallback="/petty-cash" />
           <div><h1>Cash Book</h1><div className="muted small">{f.name} · Custodian {f.custodianName || '—'}{!f.active ? ' · closed' : ''}</div></div></div>
         <div className="row wrap">
           {data.canWrite && f.active && <>

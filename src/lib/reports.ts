@@ -5,7 +5,7 @@ import { can } from './http';
 import { getSettings } from './settings';
 import { listClaims } from './claims';
 import { listFunds } from './petty';
-import type { PublicUser } from './types';
+import type { Claim, PublicUser } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -80,7 +80,10 @@ export async function dashboard(user: PublicUser, range: { from: string; to: str
     byMonth, byCategory: cats.map((c) => ({ name: c.name, total: c.total, budget: c.budget })), byGroup: byGroup(cats.map((c) => ({ group: c.grp, category: c.name, amount: c.total }))),
     years: years.map((y) => ({ year: y.year, total: y.total, claims: y.claims })),
     status, advances,
-    toApprove: { count: toApprove.length, total: toApprove.reduce((s, c) => s + c.total, 0) },
+    // "For you to approve" = waiting at a level assigned to this person (named, their role, or the approval team they are in),
+    // or their own request they may approve. Admins' override over everyone else's claims is counted separately.
+    toApprove: (() => { const mine = toApprove.filter((c) => assignedTo(user, c)); return { count: mine.length, total: mine.reduce((s, c) => s + c.total, 0) }; })(),
+    toApproveAll: { count: toApprove.length, total: toApprove.reduce((s, c) => s + c.total, 0) },
     funds, recent,
   };
 }
@@ -99,6 +102,10 @@ export function byGroup(rows: { group: string; category: string; amount: number 
     categories: [...g.categories].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total),
   }));
 }
+
+/** Is this submitted claim waiting at a level assigned to the user? (Same rule as the approver lists.) */
+const assignedTo = (u: PublicUser, c: Claim) => c.userId === u.id
+  || c.approverId === u.id || (!!c.approverRole && c.approverRole === u.role) || (!c.approverId && !c.approverRole && can(u, 'claim.approve_final'));
 
 export interface ReportFilter { year: number; month?: number; from?: string; to?: string; basis: Basis; userId?: string; categoryId?: string; projectId?: string }
 

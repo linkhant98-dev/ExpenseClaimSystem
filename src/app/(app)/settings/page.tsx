@@ -12,6 +12,7 @@ import { Workflow } from '@/components/settings/Workflow';
 import { DemoData } from '@/components/settings/DemoData';
 import type { PublicUser, Role, Settings } from '@/lib/types';
 import { PERMISSIONS, type Perm, type RoleDef } from '@/lib/perms';
+import { BackButton } from '@/components/BackButton';
 
 const PERM_LABEL: Record<string, string> = Object.fromEntries(PERMISSIONS.map((p) => [p.key, p.label]));
 
@@ -35,7 +36,7 @@ export default function SettingsPage() {
   const setTab = (k: string) => { setTabState(k); history.replaceState(null, '', `#${k}`); };
   return (
     <div className="page stack">
-      <div className="page-head" style={{ marginBottom: 0 }}><div><h1>Settings</h1><div className="muted small">Company, branding, integrations, people, approval workflow and lists</div></div></div>
+      <div className="page-head" style={{ marginBottom: 0 }}><div className="page-title"><BackButton fallback="/more" mobileOnly /><h1>Settings</h1><div className="muted small">Company, branding, integrations, people, approval workflow and lists</div></div></div>
       {tabs.length === 0 && <div className="alert warn">Your role has no settings permissions.</div>}
       <div className="seg seg-wrap">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'general' && <General />}

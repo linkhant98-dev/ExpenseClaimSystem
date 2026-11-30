@@ -1,10 +1,11 @@
 'use client';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { Empty, Icon, Loading, StatusBadge, useApp, useLoad } from './ui';
 import { api, fmtDate } from '@/lib/client';
 import type { Claim } from '@/lib/types';
+import { BackButton } from './BackButton';
 
 const FILTERS = [['', 'All'], ['draft', 'Draft'], ['submitted', 'Pending'], ['approved', 'Approved'], ['paid', 'Paid'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']];
 const ADVANCE_FILTERS = [['', 'All'], ['draft', 'Draft'], ['submitted', 'Pending'], ['approved', 'To disburse'], ['paid', 'Outstanding'], ['settled', 'Settled'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']];
@@ -21,9 +22,14 @@ export function ClaimList({ scope, title, subtitle, kind, head }: { scope: 'mine
   const adv = kind === 'advance';
   const router = useRouter();
   const sp = useSearchParams();
-  const [status, setStatus] = useState(sp.get('status') || '');
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
+  const path = usePathname();
+  const [status, setStatusState] = useState(sp.get('status') || '');
+  const [search, setSearch] = useState(sp.get('q') || '');
+  const [query, setQueryState] = useState(sp.get('q') || '');
+  // Filters live in the address too, so Back from a claim returns to the same filtered list.
+  const keep = (k: string, v: string) => { const q = new URLSearchParams(sp.toString()); if (v) q.set(k, v); else q.delete(k); router.replace(`${path}${q.toString() ? `?${q}` : ''}`, { scroll: false }); };
+  const setStatus = (v: string) => { setStatusState(v); keep('status', v); };
+  const setQuery = (v: string) => { setQueryState(v); if (v !== (sp.get('q') || '')) keep('q', v); };
   const { data, error } = useLoad(() => api<{ claims: Claim[] }>(`claims?scope=${scope}&kind=${kind ?? ''}&status=${scope === 'approvals' || scope === 'waiting' ? '' : status}&q=${encodeURIComponent(query)}`), [scope, kind, status, query]);
   const claims = data?.claims;
   const total = claims?.reduce((s, c) => s + c.total, 0) ?? 0;
@@ -31,7 +37,7 @@ export function ClaimList({ scope, title, subtitle, kind, head }: { scope: 'mine
   return (
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <div><h1>{title}</h1><div className="muted small">{subtitle}</div></div>
+        <div className="page-title">{(scope === 'all' || adv) && <BackButton fallback="/more" mobileOnly />}<h1>{title}</h1><div className="muted small">{subtitle}</div></div>
         {scope === 'mine' && !adv && <Link href="/claims/new" className="btn primary hide-sm"><Icon name="plus" /> New claim</Link>}
         {adv && can('advance.request') && <Link href="/advances/new" className="btn primary"><Icon name="plus" /> Request advance</Link>}
       </div>
