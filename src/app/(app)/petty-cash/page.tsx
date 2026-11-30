@@ -5,6 +5,7 @@ import { FundDialog } from '@/components/FundDialog';
 import { Empty, Icon, Kpi, Loading, useApp, useLoad } from '@/components/ui';
 import { api } from '@/lib/client';
 import type { Fund } from '@/lib/types';
+import { BackButton } from '@/components/BackButton';
 
 export default function PettyCash() {
   const { money, can } = useApp();
@@ -16,7 +17,7 @@ export default function PettyCash() {
   return (
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <div><h1>Petty cash</h1><div className="muted small">Cash funds that pay approved expense claims</div></div>
+        <div className="page-title"><BackButton fallback="/more" mobileOnly /><h1>Petty cash</h1><div className="muted small">Cash funds that pay approved expense claims</div></div>
         {mgr && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" /> New fund</button>}
       </div>
       {error && <div className="alert error">{error}</div>}

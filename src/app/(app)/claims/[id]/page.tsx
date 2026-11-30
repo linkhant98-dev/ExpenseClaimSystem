@@ -8,6 +8,7 @@ import { FilePicker, Thumbs } from '@/components/Attachments';
 import { Icon, Loading, Modal, StatusBadge, useApp, useLoad } from '@/components/ui';
 import { api, downloadUrl, fmtDate, fmtDateTime, today } from '@/lib/client';
 import type { Claim, Fund, PayMethod } from '@/lib/types';
+import { BackButton } from '@/components/BackButton';
 
 type Actions = Record<'edit' | 'submit' | 'withdraw' | 'cancel' | 'delete' | 'approve' | 'reject' | 'pay' | 'unpay' | 'settle', boolean>;
 
@@ -63,7 +64,7 @@ export default function ClaimPage() {
     <div className={`page stack${anyAction ? ' has-action-bar' : ''}`}>
       <div className="page-head" style={{ marginBottom: 0 }}>
         <div className="row" style={{ minWidth: 0 }}>
-          <button className="btn ghost icon" onClick={() => router.back()} aria-label="Back"><Icon name="arrowLeft" /></button>
+          <BackButton fallback={c.kind === 'advance' ? '/advances' : '/claims'} />
           <div style={{ minWidth: 0 }}>
             <div className="row wrap" style={{ gap: 8 }}>{c.kind === 'advance' && <span className="badge t-amber">Cash advance</span>}<h1 className="ellipsis">{c.title}</h1><StatusBadge status={c.status} kind={c.kind} /></div>
             <div className="muted small">{c.claimNo} · {c.userName}{c.department ? ` · ${c.department}` : ''}{c.projectId && <> · Project {can('project.manage') || can('report.view_all') ? <Link href={`/projects/${c.projectId}`}>{c.projectCode ? `${c.projectCode} ` : ''}{c.projectName}</Link> : <b>{c.projectCode ? `${c.projectCode} ` : ''}{c.projectName}</b>}</>}</div>

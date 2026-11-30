@@ -5,6 +5,7 @@ import { PeriodPicker, initialPeriod, monthLabels, monthPeriod, type Period } fr
 import { Empty, Icon, Kpi, Loading, useApp, useLoad } from '@/components/ui';
 import { api, downloadUrl, fmtDate, fmtShort } from '@/lib/client';
 import type { Insights } from '@/lib/insights';
+import { BackButton } from '@/components/BackButton';
 
 /* Insights: trends against the previous period and last year, where the money goes, approval speed and bottlenecks,
    budget forecasts, project burn, cash advances, petty cash, and claims worth a second look.
@@ -29,7 +30,7 @@ export default function InsightsPage() {
   return (
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <div><h1>Insights</h1><div className="muted small">{d?.company === false ? 'Your own spending and requests' : 'Trends, where the money goes, approval speed, budgets and things to check'}</div></div>
+        <div className="page-title"><BackButton fallback="/more" mobileOnly /><h1>Insights</h1><div className="muted small">{d?.company === false ? 'Your own spending and requests' : 'Trends, where the money goes, approval speed, budgets and things to check'}</div></div>
         <button className="btn" onClick={() => downloadUrl(`/api/insights/xlsx?${qs}`, 'Insights.xlsx').catch((e) => toast(e.message))}><Icon name="download" /> Excel</button>
       </div>
 
