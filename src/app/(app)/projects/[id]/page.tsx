@@ -8,6 +8,7 @@ import { BudgetBar, PROJECT_STATUS, ProjectDialog } from '@/components/ProjectDi
 import { Empty, Icon, Kpi, Loading, MonthBars, StatusBadge, useApp, useLoad } from '@/components/ui';
 import { api, downloadUrl, fmtDate, fmtShort } from '@/lib/client';
 import type { ClaimStatus, Project } from '@/lib/types';
+import { BackButton } from '@/components/BackButton';
 
 interface Detail {
   project: Project; from: string; to: string; spentInPeriod: number; pendingInPeriod: number; cashBookInPeriod: number;
@@ -36,7 +37,7 @@ export default function ProjectPage() {
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}>
         <div className="row" style={{ alignItems: 'flex-start' }}>
-          <button className="btn ghost icon" onClick={() => router.push('/projects')} aria-label="Back"><Icon name="arrowLeft" /></button>
+          <BackButton fallback="/projects" />
           <div>
             <div className="row wrap" style={{ gap: 8 }}><h1>{p.name}</h1><span className={`badge ${PROJECT_STATUS[p.status][1]}`}>{PROJECT_STATUS[p.status][0]}</span></div>
             <div className="muted small">{[p.code, p.client && `Client ${p.client}`, p.managerName && `Manager ${p.managerName}`].filter(Boolean).join(' · ') || 'No details yet'}</div>

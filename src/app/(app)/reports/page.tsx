@@ -8,6 +8,8 @@ import { PeriodPicker, initialPeriod, monthLabels, monthPeriod, type Period } fr
 import { downloadReceiptsZip } from '@/lib/receipts';
 import { GroupTable, type GroupTotal } from '@/components/GroupTable';
 import type { ClaimStatus, PublicUser } from '@/lib/types';
+import { BackButton } from '@/components/BackButton';
+import { canApproveAny } from '@/components/Shell';
 
 interface G { name: string; total: number; count: number; budget?: number | null }
 interface Report {
@@ -19,7 +21,7 @@ interface Report {
 }
 
 export default function Reports() {
-  const { money, toast, can } = useApp();
+  const { money, toast, can, user } = useApp();
   const mgr = can('report.view_all');
   const [period, setPeriod] = useState<Period>(() => initialPeriod('this_year'));
   const [basis, setBasis] = useState('spent');
@@ -55,7 +57,7 @@ export default function Reports() {
   return (
     <div className="page stack">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <div><h1>Reports</h1><div className="muted small">{mgr ? 'Company expenses' : 'Your expenses'} · {label} · by expense date</div></div>
+        <div className="page-title">{canApproveAny(user) && <BackButton fallback="/more" mobileOnly />}<h1>Reports</h1><div className="muted small">{mgr ? 'Company expenses' : 'Your expenses'} · {label} · by expense date</div></div>
         <div className="row wrap">
           <button className="btn" onClick={() => downloadUrl(`/api/reports/xlsx?${qs}`, 'expenses.xlsx').catch((e) => toast(e.message))}><Icon name="download" /> Excel</button>
           <button className="btn primary" onClick={downloadZip} disabled={!!zip}><Icon name="download" /> {zip || `Receipts + Excel (.zip)`}</button>
