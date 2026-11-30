@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import { AppProvider, Icon, initials, useApp } from './ui';
 import { api } from '@/lib/client';
 import { logoUrl } from '@/lib/theme';
@@ -9,6 +9,7 @@ import { forgetPushToken } from '@/lib/native';
 import { NativeBridge } from './NativeBridge';
 import { ThemeToggle } from './ThemeToggle';
 import { VersionChip } from './VersionTag';
+import { NavTracker } from './BackButton';
 import type { PublicUser, Settings } from '@/lib/types';
 import type { Perm } from '@/lib/perms';
 
@@ -48,7 +49,7 @@ export function navItems(user: PublicUser, flags: NavFlags) {
 }
 
 const isActive = (path: string, link: string, href = link.split('?')[0]) =>
-  href === '/' ? path === '/' : href === '/claims' ? path === '/claims' || (path.startsWith('/claims/') && !path.startsWith('/claims/all')) : path.startsWith(href);
+  href === '/' ? path === '/' || path.startsWith('/summary/') : href === '/claims' ? path === '/claims' || (path.startsWith('/claims/') && !path.startsWith('/claims/all')) : path.startsWith(href);
 
 function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
   const { user, settings } = useApp();
@@ -124,5 +125,5 @@ function Frame({ flags, children }: { flags: NavFlags; children: ReactNode }) {
 }
 
 export function Shell({ user, settings, flags, children }: { user: PublicUser; settings: Settings; flags: NavFlags; children: ReactNode }) {
-  return <AppProvider user={user} settings={settings}><FlagsCtx.Provider value={flags}><Frame flags={flags}>{children}</Frame></FlagsCtx.Provider><NativeBridge /></AppProvider>;
+  return <AppProvider user={user} settings={settings}><FlagsCtx.Provider value={flags}><Suspense fallback={null}><NavTracker /></Suspense><Frame flags={flags}>{children}</Frame></FlagsCtx.Provider><NativeBridge /></AppProvider>;
 }
