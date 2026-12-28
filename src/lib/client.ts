@@ -61,28 +61,91 @@ export async function compressImage(file: File): Promise<File> {
   } catch { return file; }
 }
 
-const isNative = () => typeof window !== 'undefined' && !!(window as any).Capacitor?.isNativePlatform?.(); // eslint-disable-line @typescript-eslint/no-explicit-any
+const cap = () => (typeof window !== 'undefined' ? (window as any).Capacitor : undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+const isNative = () => !!cap()?.isNativePlatform?.();
+const platform = (): 'ios' | 'android' | 'web' => (isNative() ? cap().getPlatform() : 'web');
 
-/** Saves a file: a normal download in the browser; in the iOS/Android app, writes it and opens the share sheet (Save to Files, Drive, email…). */
-export async function saveBlob(blob: Blob, filename: string) {
+const blobToBase64 = (blob: Blob) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1] || '');
+    r.onerror = () => rej(new Error('Could not read file data.'));
+    r.readAsDataURL(blob);
+  });
+
+async function fetchFile(path: string, fallbackName: string) {
+  const res = await fetch(path, { credentials: 'same-origin' });
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, j.error || 'error', j.message || 'Could not generate file.');
+  }
+  const cd = res.headers.get('content-disposition') || '';
+  const m = /filename\*=UTF-8''([^;]+)|filename="([^"]+)"/.exec(cd);
+  return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1] || m[2]) : fallbackName };
+}
+
+/** Saves a file: normal browser download on web; on Android saves to Downloads (with Documents fallback); on iOS saves to Documents. */
+export async function saveBlob(blob: Blob, filename: string): Promise<{ filename: string; location?: string }> {
   if (isNative()) {
-    const [{ Filesystem, Directory }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')]);
-    const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
-    const w = await Filesystem.writeFile({ path: filename, data, directory: Directory.Cache });
-    await Share.share({ title: filename, url: w.uri, dialogTitle: 'Save or share' });
-    return;
+    const { Filesystem, Directory } = await import('@capacitor/filesystem');
+    const data = await blobToBase64(blob);
+    if (platform() === 'android') {
+      try {
+        const perm = await Filesystem.checkPermissions();
+        if (perm.publicStorage !== 'granted') await Filesystem.requestPermissions().catch(() => {});
+        await Filesystem.writeFile({ path: `Download/${filename}`, data, directory: Directory.ExternalStorage, recursive: true });
+        return { filename, location: 'Downloads' };
+      } catch {
+        await Filesystem.writeFile({ path: filename, data, directory: Directory.Documents, recursive: true });
+        return { filename, location: 'Documents' };
+      }
+    }
+    await Filesystem.writeFile({ path: filename, data, directory: Directory.Documents, recursive: true });
+    return { filename, location: 'Files' };
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return { filename };
+}
+
+/** Opens the native share sheet (iOS/Android) or Web Share API when supported; falls back to download on desktop browsers without file sharing. */
+export async function shareBlob(blob: Blob, filename: string): Promise<{ filename: string; shared: boolean; cancelled?: boolean }> {
+  const isCancel = (e: unknown) => (e as { name?: string })?.name === 'AbortError' || /cancel/i.test(String((e as Error)?.message || ''));
+  if (isNative()) {
+    const [{ Filesystem, Directory }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')]);
+    const data = await blobToBase64(blob);
+    const w = await Filesystem.writeFile({ path: filename, data, directory: Directory.Cache });
+    try {
+      await Share.share({ title: filename, url: w.uri, dialogTitle: 'Share PDF' });
+      return { filename, shared: true };
+    } catch (e) {
+      if (isCancel(e)) return { filename, shared: false, cancelled: true };
+      throw e;
+    }
+  }
+  const file = new File([blob], filename, { type: blob.type || 'application/pdf' });
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+    try {
+      await navigator.share({ title: filename, files: [file] });
+      return { filename, shared: true };
+    } catch (e) {
+      if (isCancel(e)) return { filename, shared: false, cancelled: true };
+      throw e;
+    }
+  }
+  await saveBlob(blob, filename);
+  return { filename, shared: false };
 }
 
 export async function downloadUrl(path: string, fallbackName: string) {
-  const res = await fetch(path, { credentials: 'same-origin' });
-  if (!res.ok) { const j = await res.json().catch(() => ({})); throw new ApiError(res.status, j.error || 'error', j.message || 'Download failed'); }
-  const cd = res.headers.get('content-disposition') || '';
-  const m = /filename\*=UTF-8''([^;]+)|filename="([^"]+)"/.exec(cd);
-  await saveBlob(await res.blob(), m ? decodeURIComponent(m[1] || m[2]) : fallbackName);
+  const { blob, filename } = await fetchFile(path, fallbackName);
+  return saveBlob(blob, filename);
+}
+
+export async function shareUrl(path: string, fallbackName: string) {
+  const { blob, filename } = await fetchFile(path, fallbackName);
+  return shareBlob(blob, filename);
 }

@@ -10,12 +10,28 @@ import { api, downloadUrl, fmtDate, fmtShort } from '@/lib/client';
 import type { ClaimStatus, Project } from '@/lib/types';
 import { BackButton } from '@/components/BackButton';
 
+interface ProjectClaim {
+  id: string; claimNo: string; title: string; employee: string; date: string;
+  allocatedAmount: number; total: number; status: ClaimStatus; source: string;
+}
+
 interface Detail {
   project: Project; from: string; to: string; spentInPeriod: number; pendingInPeriod: number; cashBookInPeriod: number;
   byMonth: { month: string; total: number }[]; byGroup: GroupTotal[]; byPerson: { name: string; total: number }[];
+  claims: ProjectClaim[];
   lines: { id: string; date: string; claimId: string; claimNo: string; title: string; employee: string; category: string; group: string; description: string; invoiceNo: string; amount: number; status: ClaimStatus; source: string }[];
   advances: { id: string; advanceNo: string; title: string; employee: string; status: ClaimStatus; amount: number; requested: string; disbursed: string | null; settleId: string | null; settleNo: string; expenses: number | null }[];
 }
+
+const CLAIM_STATUS_FILTERS: { key: 'all' | ClaimStatus; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'submitted', label: 'Pending' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'paid', label: 'Paid' },
+  { key: 'draft', label: 'Draft' },
+  { key: 'rejected', label: 'Rejected' },
+  { key: 'cancelled', label: 'Cancelled' },
+];
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -25,13 +41,17 @@ export default function ProjectPage() {
   const qs = `from=${period.from}&to=${period.to}`;
   const { data, error, reload } = useLoad(() => api<Detail>(`projects/${id}?${qs}`), [id, qs]);
   const [editing, setEditing] = useState(false);
-  const [tab, setTab] = useState<'lines' | 'advances'>('lines');
+  const [tab, setTab] = useState<'claims' | 'lines' | 'advances'>('claims');
+  const [statusFilter, setStatusFilter] = useState<'all' | ClaimStatus>('all');
 
   if (error) return <div className="page"><div className="alert error">{error}</div></div>;
   if (!data) return <Loading />;
   const p = data.project;
   const left = p.budget != null ? p.budget - p.spent : null;
   const outstanding = data.advances.filter((a) => a.status === 'paid');
+  const visibleClaims = statusFilter === 'all' ? data.claims : data.claims.filter((c) => c.status === statusFilter);
+  const claimsSpent = visibleClaims.filter((c) => c.status === 'approved' || c.status === 'paid').reduce((s, c) => s + c.allocatedAmount, 0);
+  const claimsPending = visibleClaims.filter((c) => c.status === 'submitted').reduce((s, c) => s + c.allocatedAmount, 0);
 
   return (
     <div className="page stack">
@@ -79,12 +99,57 @@ export default function ProjectPage() {
       <div className="card">
         <div className="card-head" style={{ flexWrap: 'wrap', gap: 8 }}>
           <div className="seg">
+            <button className={tab === 'claims' ? 'on' : ''} onClick={() => setTab('claims')}>Claims ({data.claims.length})</button>
             <button className={tab === 'lines' ? 'on' : ''} onClick={() => setTab('lines')}>Expense lines ({data.lines.length})</button>
             <button className={tab === 'advances' ? 'on' : ''} onClick={() => setTab('advances')}>Cash advances ({data.advances.length})</button>
           </div>
+          {tab === 'claims' && <span className="tiny muted">Linked claims you can view · allocated amount</span>}
           {tab === 'lines' && <span className="tiny muted">Approved, paid and waiting · in period</span>}
           {tab === 'advances' && <span className="tiny muted">All time</span>}
         </div>
+        {tab === 'claims' && (
+          <>
+            <div className="card-pad" style={{ paddingBottom: 0 }}>
+              <div className="chips" role="group" aria-label="Filter claims by status">
+                {CLAIM_STATUS_FILTERS.map((f) => {
+                  const count = f.key === 'all' ? data.claims.length : data.claims.filter((c) => c.status === f.key).length;
+                  if (f.key !== 'all' && count === 0 && statusFilter !== f.key) return null;
+                  return (
+                    <button key={f.key} type="button" className={`chip${statusFilter === f.key ? ' on' : ''}`} onClick={() => setStatusFilter(f.key)}>
+                      {f.label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {visibleClaims.length === 0 ? <Empty icon="receipt">No claims linked to this project{statusFilter !== 'all' ? ' with this status' : ''} in the period.</Empty> : (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Claim</th><th>Title</th><th>Claimant</th><th>Date</th><th>Status</th><th className="right">Allocated</th></tr></thead>
+                  <tbody>
+                    {visibleClaims.map((c) => (
+                      <tr key={c.id} className="click" onClick={() => router.push(`/claims/${c.id}`)}>
+                        <td className="small nowrap">{c.claimNo}</td>
+                        <td className="small">
+                          <div>{c.title}</div>
+                          {c.allocatedAmount !== c.total && <div className="tiny muted">Allocated from {money(c.total)} claim</div>}
+                        </td>
+                        <td className="small">{c.employee}</td>
+                        <td className="small nowrap">{fmtDate(c.date)}</td>
+                        <td>{c.source === 'cashbook' ? <span className="badge t-green">Cash book</span> : <StatusBadge status={c.status} />}</td>
+                        <td className="right num" style={{ fontWeight: 600 }}>{money(c.allocatedAmount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr><td colSpan={5}>Spent (approved and paid)</td><td className="right num">{money(claimsSpent)}</td></tr>
+                    {claimsPending > 0 && <tr><td colSpan={5} className="muted">Waiting for approval</td><td className="right num muted">{money(claimsPending)}</td></tr>}
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </>
+        )}
         {tab === 'lines' && (data.lines.length === 0 ? <Empty icon="receipt">No expenses for this project in the period.</Empty> : (
           <div className="table-wrap">
             <table className="table">

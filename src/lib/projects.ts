@@ -5,6 +5,7 @@
 import ExcelJS from 'exceljs';
 import { one, q, type Db } from './db';
 import { can, HttpError } from './http';
+import { canView, CLAIM_SELECT, rowToClaim } from './claims';
 import { byGroup, monthsIn } from './reports';
 import { getSettings } from './settings';
 import type { Project, ProjectStatus, PublicUser } from './types';
@@ -16,8 +17,8 @@ export const seesAllProjects = (u: PublicUser) => can(u, 'project.manage') || ca
 
 const SELECT = `
   SELECT p.*, m.name AS manager_name,
-    COALESCE((SELECT sum(i.amount) FROM claim_items i JOIN claims c ON c.id = i.claim_id WHERE i.project_id = p.id AND c.kind = 'claim' AND c.status IN ('approved','paid')), 0)::numeric AS spent,
-    COALESCE((SELECT sum(i.amount) FROM claim_items i JOIN claims c ON c.id = i.claim_id WHERE i.project_id = p.id AND c.kind = 'claim' AND c.status = 'submitted'), 0)::numeric AS pending,
+    COALESCE((SELECT sum(i.amount) FROM claim_items i JOIN claims c ON c.id = i.claim_id WHERE COALESCE(i.project_id, c.project_id) = p.id AND c.kind = 'claim' AND c.status IN ('approved','paid')), 0)::numeric AS spent,
+    COALESCE((SELECT sum(i.amount) FROM claim_items i JOIN claims c ON c.id = i.claim_id WHERE COALESCE(i.project_id, c.project_id) = p.id AND c.kind = 'claim' AND c.status = 'submitted'), 0)::numeric AS pending,
     COALESCE((SELECT sum(c.total) FROM claims c WHERE c.project_id = p.id AND c.kind = 'advance' AND c.status = 'paid'), 0)::numeric AS advances_out,
     (SELECT count(DISTINCT i.claim_id)::int FROM claim_items i JOIN claims c ON c.id = i.claim_id WHERE i.project_id = p.id AND c.status <> 'cancelled')
       + (SELECT count(*)::int FROM claims c WHERE c.project_id = p.id AND c.status <> 'cancelled' AND NOT EXISTS (SELECT 1 FROM claim_items i WHERE i.claim_id = c.id AND i.project_id = p.id)) AS used
@@ -86,9 +87,37 @@ export async function projectDetail(user: PublicUser, id: string, range: { from:
     SELECT i.id, i.expense_date, i.description, i.amount, i.invoice_no, c.id AS claim_id, c.claim_no, c.title, c.status, c.source, u.name AS employee,
            COALESCE(cat.name, 'Uncategorised') AS category, COALESCE(NULLIF(cat.group_name, ''), cat.name, 'Uncategorised') AS cat_group
       FROM claim_items i JOIN claims c ON c.id = i.claim_id JOIN users u ON u.id = c.user_id LEFT JOIN categories cat ON cat.id = i.category_id
-     WHERE i.project_id = $1 AND c.kind = 'claim' AND c.status IN ('submitted','approved','paid') AND i.expense_date BETWEEN $2 AND $3
+     WHERE COALESCE(i.project_id, c.project_id) = $1 AND c.kind = 'claim' AND c.status IN ('submitted','approved','paid') AND i.expense_date BETWEEN $2 AND $3
      ORDER BY i.expense_date DESC, c.claim_no`, [id, from, to]);
   const spentRows = lines.filter((l) => l.status !== 'submitted');
+  const rawClaims = await q<Row>(`
+    SELECT base.*,
+           COALESCE(
+             (SELECT sum(i.amount) FROM claim_items i WHERE i.claim_id = base.id AND COALESCE(i.project_id, base.project_id) = $1),
+             CASE WHEN base.project_id = $1 AND NOT EXISTS (SELECT 1 FROM claim_items i WHERE i.claim_id = base.id) THEN base.total ELSE 0 END
+           )::numeric AS allocated_amount,
+           COALESCE(
+             (SELECT max(i.expense_date) FROM claim_items i WHERE i.claim_id = base.id AND COALESCE(i.project_id, base.project_id) = $1),
+             (COALESCE(base.submitted_at, base.created_at))::date
+           ) AS project_date
+      FROM (${CLAIM_SELECT}
+             WHERE c.kind = 'claim'
+               AND (c.project_id = $1 OR EXISTS (SELECT 1 FROM claim_items i WHERE i.claim_id = c.id AND i.project_id = $1))) base
+     ORDER BY project_date DESC, base.claim_no DESC`, [id]);
+  const claims = rawClaims
+    .filter((r) => canView(user, rowToClaim(r)))
+    .filter((r) => { const d = day(r.project_date); return !d || (d >= from && d <= to); })
+    .map((r) => ({
+      id: r.id as string,
+      claimNo: r.claim_no as string,
+      title: r.title as string,
+      employee: r.user_name as string,
+      date: day(r.project_date) || '',
+      allocatedAmount: Number(r.allocated_amount ?? 0),
+      total: Number(r.total ?? 0),
+      status: r.status as string,
+      source: (r.source || 'claim') as string,
+    }));
   const advances = await q<Row>(`
     SELECT c.id, c.claim_no, c.title, c.status, c.total, c.created_at, c.paid_at, u.name AS employee,
            s.id AS settle_id, s.claim_no AS settle_no, s.total AS settle_total
@@ -115,6 +144,7 @@ export async function projectDetail(user: PublicUser, id: string, range: { from:
     byMonth,
     byGroup: byGroup(spentRows.map((l) => ({ group: l.cat_group, category: l.category, amount: l.amount }))),
     byPerson: [...people].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total),
+    claims,
     lines: lines.map((l) => ({ id: l.id, date: day(l.expense_date), claimId: l.claim_id, claimNo: l.claim_no, title: l.title, employee: l.employee,
       category: l.category, group: l.cat_group, description: l.description, invoiceNo: l.invoice_no || '', amount: l.amount, status: l.status, source: l.source })),
     advances: advances.map((a) => ({ id: a.id, advanceNo: a.claim_no, title: a.title, employee: a.employee, status: a.status, amount: a.total,

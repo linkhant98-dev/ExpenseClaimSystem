@@ -6,7 +6,7 @@ import { ClaimForm } from '@/components/ClaimForm';
 import { AdvanceForm } from '@/components/AdvanceForm';
 import { FilePicker, Thumbs } from '@/components/Attachments';
 import { Icon, Loading, Modal, StatusBadge, useApp, useLoad } from '@/components/ui';
-import { api, downloadUrl, fmtDate, fmtDateTime, today } from '@/lib/client';
+import { api, downloadUrl, fmtDate, fmtDateTime, shareUrl, today } from '@/lib/client';
 import type { Claim, Fund, PayMethod } from '@/lib/types';
 import { BackButton } from '@/components/BackButton';
 
@@ -22,6 +22,8 @@ export default function ClaimPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState<'' | 'form' | 'share' | 'settlement' | 'voucher'>('');
+  const [pdfErr, setPdfErr] = useState<{ message: string; retry: () => void } | null>(null);
 
   if (error) return <div className="page"><div className="alert error">{error}</div></div>;
   if (!data) return <Loading />;
@@ -57,6 +59,34 @@ export default function ClaimPage() {
     if (!confirm('Delete this draft? This cannot be undone.')) return;
     try { await api(`claims/${id}`, { method: 'DELETE' }); toast('Draft deleted'); router.replace('/claims'); } catch (e) { setErr((e as Error).message); }
   };
+  const runPdf = async (kind: 'form' | 'share' | 'settlement' | 'voucher', fn: () => Promise<void>) => {
+    setPdfBusy(kind); setPdfErr(null);
+    try {
+      await fn();
+    } catch (e) {
+      const m = (e as Error).message || 'Could not generate or save the PDF.';
+      setPdfErr({ message: m, retry: () => { void runPdf(kind, fn); } });
+      toast(m);
+    } finally {
+      setPdfBusy('');
+    }
+  };
+  const downloadClaimForm = () => runPdf('form', async () => {
+    const r = await downloadUrl(`/api/claims/${c.id}/form`, `${c.claimNo}.pdf`);
+    toast(r.location ? `Saved ${r.filename} to ${r.location}` : `Downloaded ${r.filename}`);
+  });
+  const shareClaimForm = () => runPdf('share', async () => {
+    const r = await shareUrl(`/api/claims/${c.id}/form`, `${c.claimNo}.pdf`);
+    if (!r.shared && !r.cancelled) toast(`Downloaded ${r.filename}`);
+  });
+  const downloadSettlement = () => runPdf('settlement', async () => {
+    const r = await downloadUrl(`/api/claims/${c.id}/settlement-form`, `Advance-Settlement-${c.claimNo}.pdf`);
+    toast(r.location ? `Saved ${r.filename} to ${r.location}` : `Downloaded ${r.filename}`);
+  });
+  const downloadVoucher = () => runPdf('voucher', async () => {
+    const r = await downloadUrl(`/api/claims/${c.id}/voucher`, `Voucher-${c.claimNo}.pdf`);
+    toast(r.location ? `Saved ${r.filename} to ${r.location}` : `Downloaded ${r.filename}`);
+  });
   const canUpload = a.edit || (c.userId === user.id && c.status === 'submitted') || can('claim.pay') || can('claim.approve_any');
   const anyAction = Object.values(a).some(Boolean);
 
@@ -71,19 +101,26 @@ export default function ClaimPage() {
           </div>
         </div>
         <div className="row wrap" style={{ gap: 10 }}>
-          {c.status !== 'draft' && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/form`, `${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="download" /> {c.kind === 'advance' ? 'Advance form' : 'Claim form'} (PDF)</button>}
-          {c.status !== 'draft' && (c.kind === 'advance' || c.advanceId) && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/settlement-form`, `Advance-Settlement-${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="file" /> Settlement form (PDF)</button>}
-          {c.status !== 'draft' && <button className="btn sm" onClick={() => downloadUrl(`/api/claims/${c.id}/voucher`, `Voucher-${c.claimNo}.pdf`).catch((e) => toast(e.message))}><Icon name="file" /> Voucher (PDF)</button>}
+          {c.status !== 'draft' && <button className="btn sm" onClick={downloadClaimForm} disabled={!!pdfBusy}><Icon name="download" /> {pdfBusy === 'form' ? 'Downloading…' : 'Download Claim Form (PDF)'}</button>}
+          {c.status !== 'draft' && <button className="btn sm" onClick={shareClaimForm} disabled={!!pdfBusy}><Icon name="share" /> {pdfBusy === 'share' ? 'Sharing…' : 'Share'}</button>}
+          {c.status !== 'draft' && (c.kind === 'advance' || c.advanceId) && <button className="btn sm" onClick={downloadSettlement} disabled={!!pdfBusy}><Icon name="file" /> {pdfBusy === 'settlement' ? 'Downloading…' : 'Settlement form (PDF)'}</button>}
+          {c.status !== 'draft' && <button className="btn sm" onClick={downloadVoucher} disabled={!!pdfBusy}><Icon name="file" /> {pdfBusy === 'voucher' ? 'Downloading…' : 'Voucher (PDF)'}</button>}
           <div className="num" style={{ fontSize: 24, fontWeight: 750 }}>{money(c.total)}</div>
         </div>
       </div>
 
       {err && <div className="alert error">{err}</div>}
+      {pdfErr && (
+        <div className="alert error row between wrap" role="alert" style={{ gap: 10 }}>
+          <span>{pdfErr.message}</span>
+          <button className="btn sm" type="button" onClick={pdfErr.retry} disabled={!!pdfBusy}>Retry</button>
+        </div>
+      )}
       {c.status === 'rejected' && <div className="alert error"><b>Rejected by {c.decidedByName}:</b> {c.decisionNote}</div>}
       {c.status === 'submitted' && <div className="alert info">Waiting for {c.stages.length > 1 ? `level ${c.stage + 1} of ${c.stages.length}: ` : ''}<b>{c.approverName || c.approverRoleName || c.stages[c.stage]?.label || 'the approval team'}</b>{c.approverRoleName ? ' (anyone with this role)' : ''}{c.userId !== user.id && c.waitingNames?.length ? ` · ${c.waitingNames.join(', ')}` : ''}.</div>}
       {c.status === 'submitted' && c.userId === user.id && (a.approve
         ? <div className="alert warn small"><b>This is your own request, and you can approve it</b> with the Approve button{c.stages[c.stage]?.selfOk ? ' (nobody else can approve this level)' : ' (your role can approve any request)'}. The history records it as your own. An admin can change this in Settings → Approval workflow.</div>
-        : <div className="alert warn small"><b>This is your own request, so you cannot approve it.</b> {c.waitingNames?.length ? <>It needs approval from: <b>{c.waitingNames.join(', ')}</b>. The Approve button appears when one of them signs in and opens it.</> : 'No one can approve it yet: ask an admin.'} Withdraw only takes it back to edit; submitting again returns it to the same approver.</div>)}
+        : <div className="alert warn small"><b>This is your own request, so you cannot approve it.</b> {c.waitingNames?.length ? <>It needs approval from: <b>{c.waitingNames.join(', ')}</b>. The Approve button appears when one of them signs in and opens it.</> : 'No one can approve it yet: ask an admin.'} Edit takes it back to draft; submitting again returns it to the same approver.</div>)}
       {c.status === 'approved' && <div className="alert info">Approved by {c.decidedByName}{c.decisionNote ? ` — “${c.decisionNote}”` : ''}. {c.kind === 'advance' ? 'Waiting to be disbursed.' : c.advanceId ? 'Waiting for settlement by finance.' : 'Waiting for payment.'}</div>}
       {c.kind === 'advance' && c.status === 'paid' && (
         <div className="alert warn">Disbursed {fmtDate(c.paidAt)} by {c.payMethodName}{c.fundName ? ` (${c.fundName})` : ''}. <b>Not settled yet.</b> {c.settlement
@@ -184,7 +221,7 @@ export default function ClaimPage() {
           {a.settle && !c.settlement && <button className="btn primary" onClick={() => router.push(`/claims/new?advance=${c.id}`)}><Icon name="receipt" /> Settle with expense claim</button>}
           {a.submit && <button className="btn primary" onClick={() => act('submit', {}, 'Submitted for approval')} disabled={busy}><Icon name="send" /> Submit</button>}
           {a.edit && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
-          {a.withdraw && <button className="btn" onClick={() => act('withdraw', {}, 'Moved back to draft: edit it, then Submit again')} disabled={busy} title="Takes it back to draft so you can edit it">Withdraw to edit</button>}
+          {a.withdraw && <button className="btn" onClick={() => act('withdraw', {}, 'Moved back to draft: edit it, then Submit again')} disabled={busy} title="Takes it back to draft so you can edit it">Edit</button>}
           {a.unpay && <button className="btn" onClick={() => setDialog('unpay')} disabled={busy}>Undo payment</button>}
           {a.cancel && !a.delete && <button className="btn danger" onClick={() => confirm('Cancel this claim?') && act('cancel', {}, 'Claim cancelled')} disabled={busy}>Cancel claim</button>}
           {a.delete && <button className="btn danger" onClick={del} disabled={busy}><Icon name="trash" /> Delete</button>}
